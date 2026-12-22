@@ -1,6 +1,6 @@
 # 自動檢查與上線（CI/CD）
 
-最後更新：2026-12-23。**目前狀態：設定檔已寫好，尚未在 GitHub 上執行過；下方的一次性設定完成前，推送到 `main` 仍會直接上線。**
+最後更新：2026-12-23。**目前狀態：自動檢查已啟用，2026-12-23 第一次執行全部通過，約 1 分半鐘；但下方的一次性設定完成前，推送到 `main` 仍會直接上線。**
 
 - **CI（自動檢查）**：每次上傳程式，GitHub 用一台乾淨的電腦自動測一遍。
 - **CD（自動上線）**：檢查通過後，Vercel 自動把新版本換上正式網站。
@@ -40,8 +40,6 @@ flowchart LR
 
 請依序進行。選單名稱取自 2026-12-23 的官方文件，畫面可能略有不同。
 
-**第 0 步：讓檢查先跑過一次。** 請 AI 推送分支並開 PR，等 `ci-passed` 變綠，**先不要合併**。
-
 **第 1 步：GitHub，沒通過就不能合併。** 公開儲存庫免費可用。
 
 1. 開啟 GitHub 上的專案 → **Settings** → 左側 **Rulesets** → 再點 **Rulesets**。
@@ -57,7 +55,7 @@ flowchart LR
 1. 開啟 Vercel 的專案 → **Settings** → **Environments** → **Production**，確認 **Auto-assign Custom Production Domains** 是開啟的。
 2. **Settings** → **Build and Deployment** → **Deployment Checks** → **Add Checks**。
 3. 選 **GitHub**，搜尋並選取 `ci-passed`，儲存。
-4. 合併第 0 步的 PR，到 **Deployments** 確認新版本會等檢查通過才換上。
+4. 下次更新時，到 **Deployments** 確認新版本會等檢查通過才換上。
 
 **免費的 Hobby 方案能否使用：未確認。** Vercel 公告寫「所有連結 GitHub 的專案都能使用」，但沒有點名 Hobby。若看不到或要求付費，跳過這步即可，第 1 步仍會擋住沒通過的程式。
 

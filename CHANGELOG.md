@@ -2,7 +2,7 @@
 
 ## 0.2.0 — 2026-12-23
 
-Full rewrite on Next.js with the same features and the same database. Not deployed yet.
+Full rewrite on Next.js with the same features and the same database.
 
 ### Changed
 
