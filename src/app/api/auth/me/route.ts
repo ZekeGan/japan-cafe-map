@@ -1,44 +1,8 @@
-import { NextResponse } from 'next/server'
-import { cookies } from 'next/headers'
-import { jwtVerify } from 'jose'
-import { prisma } from '@/lib/db'
+import { currentUserId, route } from '@/lib/server/respond'
+import { findMember } from '@/lib/server/store'
 
-export async function GET() {
-  try {
-    const cookieStore = await cookies()
-    const token = cookieStore.get('auth-token')?.value
-
-    if (!token) {
-      return NextResponse.json({ user: null }, { status: 401 })
-    }
-
-    const secret = new TextEncoder().encode(process.env.JWT_SECRET)
-    const { payload } = await jwtVerify(token, secret)
-
-    const user = await prisma.user.findUnique({
-      where: { id: payload.sub as string },
-
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        reports: {
-          select: {
-            id: true,
-            cafeId: true,
-          },
-        },
-        favorites: {
-          select: {
-            cafeId: true,
-            cafe: true,
-          },
-        },
-      },
-    })
-
-    return NextResponse.json({ user })
-  } catch {
-    return NextResponse.json({ user: null }, { status: 401 })
-  }
-}
+/** 未登入回傳 { user: null }；資料庫故障會回 503，不會被誤認為登出 */
+export const GET = route(async () => {
+  const userId = await currentUserId()
+  return Response.json({ user: userId ? await findMember(userId) : null })
+})

@@ -1,5 +1,59 @@
 # Changelog
 
+## 0.2.0 — 2026-12-23
+
+Full rewrite on Next.js with the same features and the same database. Not deployed yet.
+
+### Changed
+
+- Pages are prerendered and no longer wait for the database; the map stays usable during a database outage.
+- Search results come straight from Google and are no longer written to the database. Cafes are stored only when first favorited or reported.
+- Cafe URLs use the Google place ID (`/map/<placeId>`); old URLs redirect.
+- Tied votes now go to the newer report instead of "no".
+- Filters show how many cafes have no data yet.
+- Functions are configured to run in Tokyo (`vercel.json`), next to the database.
+- Replace Prisma with the MongoDB driver, and shadcn/Radix/vaul/sonner with native `<dialog>` and `popover`. Runtime dependencies: 27 → 8. Map page JavaScript: 284 → 134 KB (brotli).
+
+### Fixed
+
+- "No booking" and "one drink" filters were inverted.
+- A wrong password was reported as a system error.
+- The same email could be registered twice with different letter case.
+- Searching after a short move or a zoom silently did nothing.
+- Rapid clicks could create duplicate favorites (M04).
+- Simultaneous reports for one cafe could produce a wrong summary.
+- Unauthenticated requests could insert arbitrary cafes.
+- Malformed cafe URLs returned 500 instead of 404; a database outage looked like a logout.
+- Reset-password fields showed the password; validation messages were Chinese only.
+- Long email addresses overflowed the profile page on phones.
+- Moving the map while a search was still running hid the search button for the new area.
+- A crashed page now shows an explanation and a retry button.
+- Reset links are now stored hashed and can be used only once.
+
+### Google cost protection
+
+- `pnpm dev` now uses a fake map and never calls Google; use `pnpm dev:google` for the real one.
+- Repeating a search in nearly the same spot reuses the previous result.
+- Each browser is limited to 60 searches and 120 place lookups per day.
+- Favorites on the map request only coordinates (cheaper SKU).
+
+### Security
+
+- Update Next.js 16.1.4 → 16.5.3 and zod to 4.6.7 to pick up published security fixes.
+
+### Tooling and documentation
+
+- Add 41 browser tests with Playwright (`pnpm test:e2e`) against a fake Google Maps and a local database.
+- CI runs every suite in parallel and reports a single `ci-passed` check; add Dependabot.
+- Split AI instructions into a short entry file and path-scoped rules loaded on demand.
+- Add database integration tests (`pnpm test:db`), a page size budget (`pnpm size`), and run both in CI.
+- Add documentation index, specification, data model, and decision records.
+
+### Upgrade notes
+
+- No data migration or index change. `Cafe` gains an optional `lastReportId`.
+- Rolling back to 0.1.x needs care: cafes created by 0.2.0 have no name or address, which 0.1.x requires. See `docs/maintenance.md`.
+
 ## 0.1.11 — 2026-11-01
 
 ### Documentation

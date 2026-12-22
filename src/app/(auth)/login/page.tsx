@@ -2,139 +2,56 @@
 
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { useForm } from 'react-hook-form'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { loginSchema, type LoginInput } from '@/lib/validations/auth'
-import { useAuth } from '@/context/authContext'
-import { FORGOT_PASSWORD, MAP, REGISTER } from '@/constant/router'
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { useTranslation } from '@/context/languageContext'
+import AuthForm from '@/components/auth/authForm'
+import { api, ApiError } from '@/lib/client/api'
+import { useTranslation } from '@/lib/client/i18n'
+import { refreshSession } from '@/lib/client/session'
 
 export default function LoginPage() {
-  const { t } = useTranslation() // 初始化翻譯函數
   const router = useRouter()
-  const { refreshUser } = useAuth()
-  const {
-    register,
-    handleSubmit,
-    setError,
-    formState: { errors, isSubmitting },
-  } = useForm<LoginInput>({
-    resolver: zodResolver(loginSchema),
-  })
-
-  const onSubmit = async (data: LoginInput) => {
-    try {
-      const response = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      })
-      const result = await response.json()
-
-      if (!response.ok) {
-        if (result.error === 'INVALID_CREDENTIALS') {
-          setError('root', {
-            message: t.auth.login.error.invalid, // 錯誤訊息語系化
-          })
-          return
-        }
-        throw new Error(result.message || t.auth.login.error.failed)
-      }
-
-      await refreshUser()
-      router.push(MAP)
-    } catch {
-      setError('root', { message: t.auth.login.error.system })
-    }
-  }
+  const { login } = useTranslation().t.auth
 
   return (
-    <Card className="shadow-lg">
-      <CardHeader>
-        <CardTitle className="text-2xl font-bold">
-          {t.auth.login.title}
-        </CardTitle>
-      </CardHeader>
-
-      <form
-        onSubmit={handleSubmit(onSubmit)}
-        className="grid gap-4"
-      >
-        <CardContent className="flex flex-col justify-center space-y-6">
-          {errors.root && (
-            <div className="bg-destructive/15 p-3 rounded-md text-destructive text-sm font-medium">
-              {errors.root.message}
-            </div>
-          )}
-
-          <div className="grid gap-2">
-            <Label htmlFor="email">{t.auth.login.email}</Label>
-            <Input
-              {...register('email')}
-              id="email"
-              type="email"
-              placeholder="name@example.com"
-              disabled={isSubmitting}
-            />
-            {errors.email && (
-              <p className="text-xs text-destructive">{errors.email.message}</p>
-            )}
-          </div>
-
-          <div className="grid gap-2">
-            <div className="flex items-center justify-between">
-              <Label htmlFor="password">{t.auth.login.password}</Label>
-              <Link
-                href={FORGOT_PASSWORD}
-                className="text-xs text-primary underline-offset-4 hover:underline"
-              >
-                {t.auth.login.forgotPassword}
-              </Link>
-            </div>
-            <Input
-              {...register('password')}
-              id="password"
-              type="password"
-              disabled={isSubmitting}
-            />
-            {errors.password && (
-              <p className="text-xs text-destructive">
-                {errors.password.message}
-              </p>
-            )}
-          </div>
-        </CardContent>
-
-        <CardFooter>
-          <Button
-            type="submit"
-            className="w-full"
-            disabled={isSubmitting}
-          >
-            {isSubmitting ? t.auth.login.submitting : t.common.submit}
-          </Button>
-        </CardFooter>
-      </form>
-
-      <p className="px-8 pb-6 text-center text-sm text-muted-foreground">
-        {t.auth.login.noAccount}{' '}
+    <AuthForm
+      title={login.title}
+      submitLabel={login.submitting}
+      fields={[
+        { name: 'email', label: login.email },
+        {
+          name: 'password',
+          label: login.password,
+          anyValue: true,
+          aside: (
+            <Link
+              href="/forgot-password"
+              className="text-xs underline-offset-4 hover:underline"
+            >
+              {login.forgotPassword}
+            </Link>
+          ),
+        },
+      ]}
+      onSubmit={async ({ email, password }) => {
+        try {
+          await api('auth/login', 'POST', { email, password })
+        } catch (error) {
+          const wrong =
+            error instanceof ApiError && error.code === 'INVALID_CREDENTIALS'
+          return { message: wrong ? login.error.invalid : login.error.system }
+        }
+        await refreshSession()
+        router.push('/map')
+      }}
+    >
+      <p className="text-center text-sm text-muted-foreground">
+        {login.noAccount}{' '}
         <Link
-          href={REGISTER}
-          className="underline underline-offset-4 hover:text-primary"
+          href="/register"
+          className="underline underline-offset-4"
         >
-          {t.auth.login.registerNow}
+          {login.registerNow}
         </Link>
       </p>
-    </Card>
+    </AuthForm>
   )
 }

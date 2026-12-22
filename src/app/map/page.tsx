@@ -1,37 +1,13 @@
-'use client'
+import { preconnect, preload } from 'react-dom'
+import CafeMap from '@/components/map/cafeMap'
+import { GOOGLE_MAPS_URL, USE_FAKE_GOOGLE } from '@/lib/mapsUrl'
 
-import Map from '@/components/map'
-import ShopInfo from '@/components/shopInfo'
-import {
-  Drawer,
-  DrawerContent,
-  DrawerDescription,
-  DrawerTitle,
-} from '@/components/ui/drawer'
-import { useState } from 'react'
+export default function MapPage() {
+  // 讓瀏覽器一開始就下載 Google 地圖，不必等我們的程式先跑完
+  if (!USE_FAKE_GOOGLE) {
+    preconnect('https://maps.gstatic.com')
+    preload(GOOGLE_MAPS_URL, { as: 'script' })
+  }
 
-export default function Page() {
-  const [shopId, setShopId] = useState<string | null>(null)
-
-  return (
-    <main className="flex h-screen flex-col">
-      {/* 地圖區域 */}
-      <section className="h-full w-full relative">
-        <Map setShopId={setShopId} />
-      </section>
-
-      <Drawer
-        open={Boolean(shopId)}
-        onOpenChange={open => {
-          if (!open) setShopId(null)
-        }}
-      >
-        <DrawerContent className="h-[80%]">
-          <DrawerTitle className="sr-only">shopInfo</DrawerTitle>
-          <DrawerDescription className="sr-only">shop detail</DrawerDescription>
-          <ShopInfo shopId={shopId} />
-        </DrawerContent>
-      </Drawer>
-    </main>
-  )
+  return <CafeMap />
 }

@@ -9,7 +9,9 @@
     "favorite": "お気に入り",
     "profile": "プロフィール",
     "login": "ログイン",
-    "loading": "読み込み中..."
+    "loading": "読み込み中...",
+    "back": "戻る",
+    "remove": "削除"
   },
   "map": {
     "filter": {
@@ -23,7 +25,10 @@
     "error": {
       "geolocationNotSupported": "お使いのブラウザは位置情報をサポートしていません",
       "fetchCafesFailed": "周辺のカフェ情報の取得に失敗しました。後でもう一度お試しください",
-      "fetchShopInfoFailed": "店舗情報の取得に失敗しました"
+      "fetchShopInfoFailed": "店舗情報の取得に失敗しました",
+      "loadFailed": "地図を読み込めませんでした。ページを再読み込みしてください",
+      "communityUnavailable": "コミュニティ情報を一時的に取得できません",
+      "dailyLimit": "本日の検索回数の上限に達しました。明日もう一度お試しください"
     },
     "aria": {
       "cafeLocation": "カフェの場所",
@@ -32,7 +37,8 @@
     "button": {
       "searchThisArea": "このエリアを検索",
       "relocate": "現在地を取得"
-    }
+    },
+    "unknownCount": "ほか {count} 件はまだ情報がありません"
   },
   "shopInfo": {
     "report": {
@@ -40,10 +46,13 @@
     },
     "error": {
       "toggleFavoriteFailed": "操作に失敗しました",
-      "reportFailed": "報告または店舗情報の更新に失敗しました。後でもう一度お試しください"
+      "reportFailed": "報告または店舗情報の更新に失敗しました。後でもう一度お試しください",
+      "emptyReport": "少なくとも1項目を入力してください"
     },
     "button": {
-      "editInfo": "店舗情報の編集を助ける"
+      "editInfo": "店舗情報の編集を助ける",
+      "openInGoogleMaps": "Google マップで開く",
+      "favorite": "お気に入り"
     },
     "wifi": {
       "available": "Wi-Fiあり",
@@ -152,7 +161,6 @@
   "auth": {
     "forgotPassword": {
       "title": "パスワードをお忘れの方",
-      "emailPlaceholder": "メールアドレスを入力してください",
       "successMessage": "リセット用のリンクをメールで送信しました",
       "errorMessage": "エラーが発生しました。後でもう一度お試しください"
     },
@@ -194,6 +202,12 @@
       "title": "パスワード設定ルール：",
       "length": "8文字以上",
       "complexity": "英大文字、小文字、数字を組み合わせる"
+    },
+    "validation": {
+      "email": "有効なメールアドレスを入力してください",
+      "password": "パスワードがルールを満たしていません",
+      "mismatch": "パスワードが一致しません",
+      "required": "必須項目です"
     }
   },
   "favorite": {
@@ -201,8 +215,7 @@
     "wifi": "Wi-Fiあり",
     "smoking": "喫煙所あり",
     "outlet": "コンセントあり",
-    "noData": "お気に入りのカフェはまだありません",
-    "fetchError": "お気に入りのカフェの取得に失敗しました"
+    "noData": "お気に入りのカフェはまだありません"
   },
   "error": {
     "notFound": {
@@ -210,6 +223,12 @@
       "description": "お探しのページは見つかりませんでした...",
       "backHome": "ホームに戻る",
       "goMap": "マップに戻る"
+    },
+    "unavailable": "サービスを一時的に利用できません。後でもう一度お試しください",
+    "crashed": {
+      "title": "エラーが発生しました",
+      "description": "このページで予期しない問題が発生しました。",
+      "retry": "もう一度試す"
     }
   },
   "mail": {

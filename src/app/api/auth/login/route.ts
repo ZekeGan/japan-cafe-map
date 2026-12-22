@@ -1,52 +1,31 @@
-import { NextResponse } from 'next/server'
 import bcrypt from 'bcryptjs'
-import { loginSchema } from '@/lib/validations/auth'
-import { prisma } from '@/lib/db'
-import { SignJWT } from 'jose'
+import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import { fail, readBody, route } from '@/lib/server/respond'
+import { findUserByEmail } from '@/lib/server/store'
+import { AUTH_COOKIE, createToken, SESSION_SECONDS } from '@/lib/server/token'
 
-export async function POST(req: Request) {
-  try {
-    const body = await req.json()
-    const result = loginSchema.safeParse(body)
+const schema = z.object({
+  email: z.string().min(1).max(254),
+  password: z.string().min(1).max(200),
+})
 
-    if (!result.success) {
-      return NextResponse.json({ error: '格式錯誤' }, { status: 400 })
-    }
+export const POST = route(async (req: Request) => {
+  const input = schema.safeParse(await readBody(req))
+  if (!input.success) return fail(400, 'INVALID_INPUT')
 
-    const { email, password } = result.data
-    const user = await prisma.user.findUnique({ where: { email } })
-
-    if (!user || !(await bcrypt.compare(password, user.password))) {
-      return NextResponse.json({ message: '帳號或密碼錯誤' }, { status: 401 })
-    }
-
-    // 建立 JWT 載荷 (Payload)
-    const secret = new TextEncoder().encode(process.env.JWT_SECRET)
-    const token = await new SignJWT({
-      sub: user.id, // 主體，通常放使用者 ID
-      email: user.email,
-    })
-      .setProtectedHeader({ alg: 'HS256' })
-      .setIssuedAt()
-      .setExpirationTime('24h') // 設定有效期
-      .sign(secret)
-
-    const response = NextResponse.json(
-      { message: '登入成功', user: { id: user.id, email: user.email } },
-      { status: 200 }
-    )
-
-    // 將 Token 存入 Cookie
-    response.cookies.set('auth-token', token, {
-      httpOnly: true, // 核心安全設定：前端 JS 無法讀取
-      secure: process.env.NODE_ENV === 'production', // 僅在 HTTPS 下傳輸
-      sameSite: 'lax',
-      path: '/',
-      maxAge: 60 * 60 * 24, // 1 天
-    })
-
-    return response
-  } catch {
-    return NextResponse.json({ error: '伺服器錯誤' }, { status: 500 })
+  const user = await findUserByEmail(input.data.email)
+  if (!user || !(await bcrypt.compare(input.data.password, user.password))) {
+    return fail(401, 'INVALID_CREDENTIALS')
   }
-}
+
+  const response = NextResponse.json({ ok: true })
+  response.cookies.set(AUTH_COOKIE, await createToken(user._id.toString()), {
+    httpOnly: true, // 網頁程式讀不到，降低被竊取的風險
+    secure: process.env.NODE_ENV === 'production',
+    sameSite: 'lax',
+    path: '/',
+    maxAge: SESSION_SECONDS,
+  })
+  return response
+})

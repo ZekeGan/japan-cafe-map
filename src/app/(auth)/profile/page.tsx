@@ -1,66 +1,53 @@
 'use client'
 
-import { Button } from '@/components/ui/button'
-import {
-  Card,
-  CardContent,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card'
-import { LOGIN } from '@/constant/router'
-import { useAuth } from '@/context/authContext'
-import { useTranslation } from '@/context/languageContext'
 import { LogOut } from 'lucide-react'
 import { useRouter } from 'next/navigation'
+import MemberOnly from '@/components/memberOnly'
+import { Button, Card, Divider } from '@/components/ui'
+import { api } from '@/lib/client/api'
+import { useTranslation } from '@/lib/client/i18n'
+import { refreshSession } from '@/lib/client/session'
+import { toast } from '@/lib/client/toast'
 
 export default function ProfilePage() {
-  const { t } = useTranslation() // 初始化翻譯功能
   const router = useRouter()
-  const { user, refreshUser } = useAuth()
+  const { t } = useTranslation()
 
-  const handleLogout = async () => {
-    // 呼叫後端 API 清除 Cookie
-    const res = await fetch('/api/auth/logout', { method: 'POST' })
-
-    if (res.ok) {
-      refreshUser()
-      router.push(LOGIN)
+  const logout = async () => {
+    try {
+      await api('auth/logout', 'POST')
+      await refreshSession()
+      router.push('/login')
+    } catch {
+      toast(t.error.unavailable)
     }
   }
 
   return (
-    <Card className="w-full shadow-lg">
-      <CardHeader className="space-y-1 flex flex-col items-center">
-        <CardTitle className="text-2xl font-bold">{t.profile.title}</CardTitle>
-      </CardHeader>
-
-      <CardContent className="grid gap-4">
-        <div className="flex flex-col space-y-1 border-b pb-4">
-          <span className="text-sm font-medium text-muted-foreground">
-            {t.profile.usernameLabel}
-          </span>
-          <span className="text-lg font-semibold">
-            {user?.name || t.profile.defaultName}
-          </span>
-        </div>
-        <div className="flex flex-col space-y-1">
-          <span className="text-sm font-medium text-muted-foreground">
-            {t.profile.emailLabel}
-          </span>
-          <span className="text-lg font-semibold">{user?.email}</span>
-        </div>
-      </CardContent>
-
-      <CardFooter>
-        <Button
-          className="w-full flex items-center justify-center gap-2"
-          onClick={() => handleLogout()}
-        >
-          <LogOut className="w-4 h-4" />
-          {t.profile.logout}
-        </Button>
-      </CardFooter>
-    </Card>
+    <MemberOnly>
+      {user => (
+        <Card title={t.profile.title}>
+          <div>
+            <p className="text-sm font-medium text-muted-foreground">
+              {t.profile.usernameLabel}
+            </p>
+            <p className="text-lg font-semibold">
+              {user.name || t.profile.defaultName}
+            </p>
+          </div>
+          <Divider />
+          <div>
+            <p className="text-sm font-medium text-muted-foreground">
+              {t.profile.emailLabel}
+            </p>
+            <p className="text-lg font-semibold break-all">{user.email}</p>
+          </div>
+          <Button onClick={logout}>
+            <LogOut />
+            {t.profile.logout}
+          </Button>
+        </Card>
+      )}
+    </MemberOnly>
   )
 }

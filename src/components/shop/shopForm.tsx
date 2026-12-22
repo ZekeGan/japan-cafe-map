@@ -1,391 +1,194 @@
 'use client'
 
-import { Button } from '@/components/ui/button'
-import { Controller, useForm } from 'react-hook-form'
-import { ReportFormValues, reportSchema } from '@/lib/validations/report'
-import { zodResolver } from '@hookform/resolvers/zod'
-import { useEffect } from 'react'
-import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group'
-import { useAuth } from '@/context/authContext'
-import { Card } from '@/components/ui/card'
-import { useTranslation } from '@/context/languageContext'
-import { toast } from 'sonner'
-import { SmallLabel, EditItem, ToggleButton } from '@/components/shop/shopParts'
+import { useState, type FormEvent } from 'react'
+import { Button } from '@/components/ui'
+import {
+  EMPTY_STATS,
+  isBlank,
+  NOISE_LEVEL,
+  OUTLET_COVERAGE,
+  SEAT_CAPACITY,
+  SMOKING_AREA,
+  type CafeInfo,
+  type CafeStats,
+} from '@/lib/cafe'
+import { api } from '@/lib/client/api'
+import { useTranslation } from '@/lib/client/i18n'
+import { toast } from '@/lib/client/toast'
 
-export const ShopForm = ({
-  shopInfo,
-  setIsEditing,
-  onReported,
+type Option<T> = readonly [value: T, label: string]
+
+/** 一排按鈕；再按一次已選的項目會取消選擇 */
+function Choices<T extends string | boolean>({
+  label,
+  options,
+  isOn,
+  onToggle,
 }: {
-  shopInfo: CafeWithReports
-  setIsEditing: (isEditing: boolean) => void
-  onReported: (id: string) => Promise<void>
-}) => {
-  const { user, refreshUser } = useAuth()
+  label: string
+  options: readonly Option<T>[]
+  isOn: (value: T) => boolean
+  onToggle: (value: T) => void
+}) {
+  return (
+    <fieldset className="p-2">
+      <legend className="pb-1 text-sm font-medium">{label}</legend>
+      <div className="flex flex-wrap *:border-l-0 *:first:rounded-l-md *:first:border-l *:last:rounded-r-md">
+        {options.map(([value, text]) => (
+          <button
+            key={String(value)}
+            type="button"
+            aria-pressed={isOn(value)}
+            onClick={() => onToggle(value)}
+            className="h-9 border px-3 text-xs font-bold transition hover:bg-accent focus-visible:z-10 focus-visible:outline-2 aria-pressed:bg-gray-200"
+          >
+            {text}
+          </button>
+        ))}
+      </div>
+    </fieldset>
+  )
+}
+
+export default function ShopForm({
+  placeId,
+  onReported,
+  onCancel,
+}: {
+  placeId: string
+  onReported: (updated: CafeInfo) => Promise<void>
+  onCancel: () => void
+}) {
   const { t } = useTranslation()
   const s = t.shopInfo
   const f = s.form
+  const [values, setValues] = useState<CafeStats>(EMPTY_STATS)
+  const [isSending, setIsSending] = useState(false)
 
-  const form = useForm<ReportFormValues>({
-    resolver: zodResolver(reportSchema),
-    defaultValues: {
-      cafeId: shopInfo?.id || '',
-      userId: user?.id || '',
-      hasWifi: null,
-      outletCoverage: null,
-      seatCapacity: null,
-      noiseLevel: null,
-      minConsumption: null,
-      timeLimit: null,
-      isBookingRequired: null,
-      smokingAreaType: null,
-      allowCigaretteType: [],
-    },
-  })
-
-  const onSubmit = async (data: ReportFormValues) => {
+  const submit = async (event: FormEvent) => {
+    event.preventDefault()
+    if (isBlank(values)) {
+      toast(s.error.emptyReport)
+      return
+    }
+    setIsSending(true)
     try {
-      const response = await fetch('/api/report', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
-      })
-      if (!response.ok) throw new Error('Report submission failed')
-
-      await onReported(shopInfo.id)
-      await refreshUser()
-      setIsEditing(false)
+      await onReported(
+        await api<CafeInfo>('report', 'POST', { placeId, ...values })
+      )
     } catch {
-      toast.error(s.error.reportFailed)
+      // 失敗時保留已填寫的內容
+      toast(s.error.reportFailed)
+      setIsSending(false)
     }
   }
 
-  useEffect(() => {
-    if (!shopInfo) form.reset()
-  }, [form, shopInfo])
+  /** 單選欄位 */
+  const single = <K extends Exclude<keyof CafeStats, 'allowCigaretteType'>>(
+    key: K,
+    options: readonly Option<NonNullable<CafeStats[K]>>[]
+  ) => (
+    <Choices
+      label={f.field[key]}
+      options={options}
+      isOn={value => values[key] === value}
+      onToggle={value =>
+        setValues(current => ({
+          ...current,
+          [key]: current[key] === value ? null : value,
+        }))
+      }
+    />
+  )
+
+  const label = <T extends string>(
+    keys: readonly T[],
+    texts: Record<T, string>
+  ) => keys.map(key => [key, texts[key]] as const)
+
+  const heading = (text: string) => (
+    <h2 className="mb-1 text-lg font-bold">{text}</h2>
+  )
 
   return (
-    <Card className="p-4">
-      <form
-        className="flex flex-col gap-8"
-        onSubmit={form.handleSubmit(onSubmit)}
-      >
-        {/* 設施 */}
-        <section className="flex flex-col gap-3">
-          <h1 className="text-lg font-bold mb-2">{f.section.facility}</h1>
+    <form
+      onSubmit={submit}
+      className="flex flex-col gap-8 rounded-xl border p-4 shadow-sm"
+    >
+      <section>
+        {heading(f.section.facility)}
+        {single('hasWifi', [
+          [true, t.common.yes],
+          [false, t.common.no],
+        ])}
+        {single('outletCoverage', label(OUTLET_COVERAGE, f.outlet))}
+      </section>
 
-          <EditItem
-            title={f.field.hasWifi}
-            component={
-              <Controller
-                name="hasWifi"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={String(field.value)}
-                    onValueChange={val =>
-                      field.onChange(
-                        val === 'true' ? true : val === 'false' ? false : null
-                      )
-                    }
-                  >
-                    <ToggleGroupItem value="true">
-                      <SmallLabel str={t.common.yes} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="false">
-                      <SmallLabel str={t.common.no} />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
+      <section>
+        {heading(f.section.environment)}
+        {single(
+          'seatCapacity',
+          label(SEAT_CAPACITY, {
+            MINIMAL: '1-5',
+            LIMITED: '6-15',
+            STANDARD: '16-30',
+            GENEROUS: '31+',
+          })
+        )}
+        {single('noiseLevel', label(NOISE_LEVEL, s.noise))}
+      </section>
 
-          <EditItem
-            title={f.field.outletCoverage}
-            component={
-              <Controller
-                name="outletCoverage"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={field.value || ''}
-                    onValueChange={field.onChange}
-                  >
-                    <ToggleGroupItem value="NONE">
-                      <SmallLabel str={f.outlet.NONE} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="SOME">
-                      <SmallLabel str={f.outlet.SOME} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="MOST">
-                      <SmallLabel str={f.outlet.MOST} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="EVERY">
-                      <SmallLabel str={f.outlet.EVERY} />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
-        </section>
+      <section>
+        {heading(f.section.consumption)}
+        {single('isBookingRequired', [
+          [true, t.common.yes],
+          [false, t.common.no],
+        ])}
+        {single('timeLimit', [
+          [false, f.timeLimit.unlimited],
+          [true, f.timeLimit.limited],
+        ])}
+        {single('minConsumption', [
+          [true, f.minConsumption.required],
+          [false, f.minConsumption.oneDrink],
+        ])}
+      </section>
 
-        {/* 環境 */}
-        <section className="flex flex-col gap-3">
-          <h1 className="text-lg font-bold mb-2">{f.section.environment}</h1>
+      <section>
+        {heading(f.section.smoking)}
+        {single('smokingAreaType', label(SMOKING_AREA, f.smokingAreaType))}
+        <Choices
+          label={f.field.allowCigaretteType}
+          options={label(
+            ['TRADITIONAL', 'ELECTRONIC', 'VAPE'] as const,
+            f.cigaretteType
+          )}
+          isOn={value => values.allowCigaretteType.includes(value)}
+          onToggle={value =>
+            setValues(({ allowCigaretteType: types, ...rest }) => ({
+              ...rest,
+              allowCigaretteType: types.includes(value)
+                ? types.filter(type => type !== value)
+                : [...types, value],
+            }))
+          }
+        />
+      </section>
 
-          <EditItem
-            title={f.field.seatCapacity}
-            component={
-              <Controller
-                name="seatCapacity"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={field.value || ''}
-                    onValueChange={field.onChange}
-                  >
-                    <ToggleGroupItem value="MINIMAL">
-                      <SmallLabel str="1-5" />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="LIMITED">
-                      <SmallLabel str="6-15" />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="STANDARD">
-                      <SmallLabel str="16-30" />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="GENEROUS">
-                      <SmallLabel str="31+" />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
-
-          <EditItem
-            title={f.field.noiseLevel}
-            component={
-              <Controller
-                name="noiseLevel"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={field.value || ''}
-                    onValueChange={field.onChange}
-                  >
-                    <ToggleGroupItem value="SILENT">
-                      <SmallLabel str={s.noise.SILENT} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="QUIET">
-                      <SmallLabel str={s.noise.QUIET} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="MODERATE">
-                      <SmallLabel str={s.noise.MODERATE} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="VIBRANT">
-                      <SmallLabel str={s.noise.VIBRANT} />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
-        </section>
-
-        {/* 消費 */}
-        <section className="flex flex-col gap-3">
-          <h1 className="text-lg font-bold mb-2">{f.section.consumption}</h1>
-
-          <EditItem
-            title={f.field.isBookingRequired}
-            component={
-              <Controller
-                name="isBookingRequired"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={String(field.value)}
-                    onValueChange={val =>
-                      field.onChange(
-                        val === 'true' ? true : val === 'false' ? false : null
-                      )
-                    }
-                  >
-                    <ToggleGroupItem value="true">
-                      <SmallLabel str={t.common.yes} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="false">
-                      <SmallLabel str={t.common.no} />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
-
-          <EditItem
-            title={f.field.timeLimit}
-            component={
-              <Controller
-                name="timeLimit"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={String(field.value)}
-                    onValueChange={val =>
-                      field.onChange(
-                        val === 'true' ? true : val === 'false' ? false : null
-                      )
-                    }
-                  >
-                    <ToggleGroupItem value="false">
-                      <SmallLabel str={f.timeLimit.unlimited} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="true">
-                      <SmallLabel str={f.timeLimit.limited} />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
-
-          <EditItem
-            title={f.field.minConsumption}
-            component={
-              <Controller
-                name="minConsumption"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={String(field.value)}
-                    onValueChange={val =>
-                      field.onChange(
-                        val === 'true' ? true : val === 'false' ? false : null
-                      )
-                    }
-                  >
-                    <ToggleGroupItem value="true">
-                      <SmallLabel str={f.minConsumption.required} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="false">
-                      <SmallLabel str={f.minConsumption.oneDrink} />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
-        </section>
-
-        {/* 吸菸 */}
-        <section className="flex flex-col gap-3">
-          <h1 className="text-lg font-bold mb-2">{f.section.smoking}</h1>
-
-          <EditItem
-            title={f.field.smokingAreaType}
-            component={
-              <Controller
-                name="smokingAreaType"
-                control={form.control}
-                render={({ field }) => (
-                  <ToggleGroup
-                    type="single"
-                    variant="outline"
-                    value={field.value || ''}
-                    onValueChange={field.onChange}
-                  >
-                    <ToggleGroupItem value="NONE">
-                      <SmallLabel str={f.smokingAreaType.NONE} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="INDOOR_TABLE">
-                      <SmallLabel str={f.smokingAreaType.INDOOR_TABLE} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="INDOOR_SEPARATED">
-                      <SmallLabel str={f.smokingAreaType.INDOOR_SEPARATED} />
-                    </ToggleGroupItem>
-                    <ToggleGroupItem value="OUTDOOR">
-                      <SmallLabel str={f.smokingAreaType.OUTDOOR} />
-                    </ToggleGroupItem>
-                  </ToggleGroup>
-                )}
-              />
-            }
-          />
-
-          <EditItem
-            title={f.field.allowCigaretteType}
-            component={
-              <Controller
-                name="allowCigaretteType"
-                control={form.control}
-                render={({ field }) => (
-                  <div className="flex ">
-                    <ToggleButton
-                      className="rounded-l-sm"
-                      values={field.value}
-                      onChange={field.onChange}
-                      value="TRADITIONAL"
-                    >
-                      <SmallLabel str={f.cigaretteType.TRADITIONAL} />
-                    </ToggleButton>
-                    <ToggleButton
-                      values={field.value}
-                      onChange={field.onChange}
-                      value="ELECTRONIC"
-                    >
-                      <SmallLabel str={f.cigaretteType.ELECTRONIC} />
-                    </ToggleButton>
-                    <ToggleButton
-                      className="rounded-r-sm"
-                      values={field.value}
-                      onChange={field.onChange}
-                      value="VAPE"
-                    >
-                      <SmallLabel str={f.cigaretteType.VAPE} />
-                    </ToggleButton>
-                  </div>
-                )}
-              />
-            }
-          />
-        </section>
-
-        {/* 按鈕組 */}
-        <div className="flex flex-col gap-2 mt-4">
-          <Button
-            type="submit"
-            className="w-full"
-            disabled={form.formState.isSubmitting}
-          >
-            {t.common.submit}
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => setIsEditing(false)}
-            className="w-full"
-          >
-            {t.common.cancel}
-          </Button>
-        </div>
-      </form>
-    </Card>
+      <div className="flex flex-col gap-2">
+        <Button
+          type="submit"
+          disabled={isSending}
+        >
+          {t.common.submit}
+        </Button>
+        <Button
+          variant="outline"
+          onClick={onCancel}
+        >
+          {t.common.cancel}
+        </Button>
+      </div>
+    </form>
   )
 }

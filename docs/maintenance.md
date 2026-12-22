@@ -1,90 +1,141 @@
-# 維護操作與回歸清單
+# 操作手冊
 
-最後整理：2026-10-30。本輪 21 項隔離回歸、型別、lint、離線 DB 建置及 8 項唯讀 HTTP 檢查通過；先前完成 23 項真實 DB／HTTP 檢查及核心瀏覽器操作。授權普通測試信的 Resend 狀態為 Delivered；手機尺寸、Places 搜尋及密碼重設信連結仍未完整驗證，詳見 [測試紀錄](archive/test-results-2026-10-30.md)。
+最後更新：2026-12-23，版本 0.2.0
 
-本專案為低流量個人展示作品，採事件觸發維護：有問題時局部修正、展示前執行核心人工回歸、收到安全／服務通知時評估更新。不要求固定巡檢、全面重構或完整測試覆蓋。
+**何時讀**：要啟動、設定、測試、上線、復原網站，或網站出問題時。依標題讀需要的那一節。
+
+## 第一次在電腦上執行
+
+需要 Node.js 24 與 pnpm（版本寫在 `package.json`）。在專案資料夾執行：
+
+```bash
+pnpm install --frozen-lockfile
+pnpm dev
+```
+
+再用瀏覽器開啟 <http://localhost:3000>。
+
+> **注意**：`.env` 若填的是正式資料庫，在本機註冊、收藏、回報都會寫進正式資料。
+
+**搬動專案資料夾後**，請重新執行 `pnpm install`。套件之間的連結記著舊位置，搬家後會失效，出現「不是內部或外部命令」。2026-12 就發生過一次。
 
 ## 環境設定
 
-使用 pnpm 與既有 `pnpm-lock.yaml`。`package.json` 未固定 Node.js／pnpm 版本；已核對安裝中的 Next.js 16.1.4 要求 Node.js >=20.9.0，建議沿用已驗證的 Node.js 24.13.0／pnpm 10.33.3。針對性測試 loader 以 Node.js 24 驗證。
+放在專案根目錄的 `.env`，正式環境設定在 Vercel。**不要貼到對話、截圖或上傳 GitHub。**
 
-| 變數 | 用途 | 程式碼來源 |
+| 名稱 | 用途 | 從哪裡取得 | 可公開 |
+| --- | --- | --- | --- |
+| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 地圖與店家搜尋 | Google Cloud | 會出現在瀏覽器，務必限制網域與 API |
+| `DATABASE_URL` | 連接資料庫，需為 replica set | MongoDB Atlas | 否 |
+| `JWT_SECRET` | 簽發登入憑證；更換後所有人需重新登入 | 自行產生隨機長字串 | 否 |
+| `RESEND_API_KEY` | 寄重設密碼信 | Resend | 否 |
+| `NEXT_PUBLIC_APP_URL` | 重設信中的網址 | 網站網址，結尾不加 `/` | 是 |
+
+`NEXT_PUBLIC_` 開頭的值在建置時寫入，更改後要重新建置。
+
+## 指令
+
+| 指令 | 用途 | 需要什麼 |
 | --- | --- | --- |
-| `NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` | 瀏覽器載入 Maps 與搜尋 Places | `src/components/map.tsx` |
-| `DATABASE_URL` | MongoDB 連線 | `prisma/schema.prisma` |
-| `JWT_SECRET` | 登入 JWT 簽署與驗證 | `src/app/api/auth/`、`src/lib/auth/authWrapper.ts` |
-| `RESEND_API_KEY` | 密碼重設郵件 | `src/lib/mail.ts` |
-| `NEXT_PUBLIC_APP_URL` | 密碼重設連結的網站來源網址 | `src/lib/mail.ts` |
+| `pnpm dev` | 開發用網站，使用**假地圖**，不產生 Google 費用 | `.env` |
+| `pnpm dev:google` | 同上，但使用真的 Google 地圖，**會計入用量** | `.env`，金鑰需允許 `localhost` |
+| `pnpm check` | 程式風格、型別、單元測試 | 無 |
+| `pnpm test:db` | 真實資料庫測試 | 本機 MongoDB，見下方 |
+| `pnpm test:e2e` | 界面測試 | 同上，並先執行 `pnpm build`；見 [testing.md](testing.md) |
+| `pnpm build` | 建置正式版本 | 無，不連資料庫 |
+| `pnpm size` | 檢查每頁下載量 | 先執行 `pnpm build` |
+| `pnpm start` | 執行建置好的版本 | `.env` |
+| `pnpm format <檔案>` | 整理格式 | 無 |
 
-`NODE_ENV` 影響 production cookie 與 Prisma client 重用，由執行環境管理。文件不包含密鑰值，本次也未讀取 `.env` 內容。
+### 資料庫測試
 
-README 已補齊上述變數，建議本機使用被 Git 忽略的 `.env`，讓 Prisma CLI 與 Next.js 都能載入。PLAN 是歷史紀錄，其舊環境變數清單不作為設定依據。
+這裡只說明資料庫測試的準備；其他測試與涵蓋範圍見 [testing.md](testing.md)。
 
-## 指令與副作用
+測試會**清空**它使用的資料庫，因此程式只接受本機網址。以 Docker 啟動的例子：
 
-| 指令 | 用途與注意事項 |
+```bash
+docker run -d --name jcm-mongo -p 27017:27017 mongo:8 --replSet rs0
+docker exec jcm-mongo mongosh --eval "rs.initiate({_id:'rs0',members:[{_id:0,host:'127.0.0.1:27017'}]})"
+```
+
+再把環境變數 `TEST_DATABASE_URL` 設為 `mongodb://127.0.0.1:27017/jcm_test?replicaSet=rs0`，執行 `pnpm test:db`。
+
+## 避免 Google 費用
+
+Google 地圖依次數收費，每月有免費額度，超過才收錢。以下為 2026-12-23 查詢的[官方價格](https://developers.google.com/maps/billing-and-pricing/pricing)：
+
+| 動作 | 每月免費 | 超過後每 1,000 次 | 什麼時候算一次 |
+| --- | --- | --- | --- |
+| 載入地圖 | 10,000 次 | 7 美元 | 打開或重新整理地圖頁。同一分頁內切換頁面不重算 |
+| 搜尋附近店家 | 5,000 次 | 32 美元 | 按「搜尋此區域」。附近剛搜過就不重算 |
+| 查一間店的名稱 | 5,000 次 | 17 美元 | 收藏頁的每一間店，以及直接打開店家網址 |
+| 查一間店的座標 | 10,000 次 | 5 美元 | 在地圖上標示收藏，每間店 30 天一次 |
+
+程式裡已有的保護見[決策紀錄 D-10](decisions.md#d-10-控制-google-費用)。但程式只能管住單一瀏覽器，**真正的總開關在 Google 後台，需要主人設定一次**。
+
+**第 1 步：設定每日上限（最重要）。** 到達上限後，當天的請求會失敗，因此不會無止境地累積。
+
+1. 開啟 [Google 地圖的配額頁](https://console.cloud.google.com/google/maps-apis/quotas)，確認上方是這個網站的專案。
+2. 選 **Maps JavaScript API**，找到「每日地圖載入次數」（map loads per day），按編輯，設為 **300**。
+3. 選 **Places API (New)**，找到 SearchNearby 的每日次數，設為 **150**；GetPlace 的每日次數，也設為 **150**。
+4. 其他用不到的 Places 每日項目（例如 Text Search、Autocomplete、Photo）設為 **0** 或最低值。
+
+數字來自官方建議：每月免費額度除以 31 天，再取低一點。官方文件沒有寫出項目的確切名稱，畫面可能略有不同。每日次數在太平洋時間午夜重置，大約是台灣下午三、四點。到達上限時，網站會顯示載入失敗，隔天自動恢復。
+
+**第 2 步：限制金鑰。** 金鑰在瀏覽器裡看得到，不限制的話別人可以拿去用，帳單算你的。到 [憑證頁](https://console.cloud.google.com/google/maps-apis/credentials)點選金鑰：
+
+- **應用程式限制**選「網站」，只填 `https://japan-cafe-map.vercel.app/*`。平常開發使用假地圖，不需要加入 `localhost`。
+- **API 限制**只勾選 Maps JavaScript API 與 Places API (New)。
+
+**第 3 步：設定預算通知。** 到 [預算頁](https://console.cloud.google.com/billing/budgets)建立一個很小的預算（例如 1 美元），超過時寄信通知。它**只會通知，不會停止扣款**，所以不能取代第 1 步。
+
+## 上線
+
+自動檢查與自動部署的細節見 [ci-cd.md](ci-cd.md)。
+
+推送到 GitHub 的 `main` 分支後，**Vercel 會自動部署到正式網站**。推送到 `main` 等於上線。
+
+1. 在另一條分支修改，執行 `pnpm check`、`pnpm build`、`pnpm size`。
+2. 推送該分支並開 PR，等 CI 通過。
+3. 在 Vercel 的預覽網址確認。預覽是否連到正式資料庫取決於 Vercel 的設定，**目前未確認**，測試寫入功能前請先查看。
+4. 合併到 `main`。
+5. 上線後檢查：開啟地圖、搜尋一次、開一間店、登入、收藏再取消。
+
+## 復原到上一版
+
+在 Vercel 的 Deployments 找到上一個正常版本，選擇 Instant Rollback，再用 Git 還原程式。
+
+**從 0.2.0 退回 0.1.x 要注意**：0.2.0 新建的店家沒有店名與地址，而舊版把它們當必填，讀到時會出錯。退回前需替這些店家補上欄位或移除（先備份）。
+
+程式復原不會還原資料庫的資料。
+
+Instant Rollback 之後，Vercel 會停止自動換上新版本；修好後要手動 Promote 新版本才會恢復。免費方案只能退回前一個版本。
+
+## 故障排除
+
+| 看到什麼 | 先檢查 |
 | --- | --- |
-| `pnpm install --frozen-lockfile` | 安裝既有依賴；會下載並寫入 node_modules，不是唯讀檢查 |
-| `pnpm exec prisma generate` | 產生 Prisma client，不是同步資料庫 schema |
-| `pnpm dev` | 啟動開發服務，會產生 `.next`；頁面渲染會透過 DatabaseGuard 存取資料庫 |
-| `pnpm dev:https` | 啟動實驗性本機 HTTPS，可能產生憑證 |
-| `pnpm lint` | 執行 ESLint；script 沒有 `--fix` |
-| `pnpm typecheck` | `tsc --noEmit --incremental false`，避免產生 tsbuildinfo |
-| `pnpm check` | 依序執行 lint、typecheck、test |
-| `pnpm test`（`node --test "tests/*.test.mjs"`） | 針對三項修補的隔離回歸；以既有 TypeScript 編譯實際 handler，只替換 DB 與 request cookie 邊界，不需密鑰、啟動網站或連接服務；目前在 Node 24 驗證 |
-| `pnpm build` | `prisma generate && next build`，會寫入產物，需要環境設定與可能的 Google 字型網路連線；已驗證無法連 DB 仍可建置 |
-| `pnpm start` | 啟動已建置的正式模式服務 |
-| `pnpm format:check <檔案>` / `pnpm format <檔案>` | 本機 prettier 局部檢查／格式化；必須指定檔案，不要對整個專案執行 |
+| 地圖空白或「地圖載入失敗」 | Google Cloud 的金鑰限制、帳單，以及是否到達每日上限 |
+| 地圖正常但「暫時無法取得社群資料」 | MongoDB Atlas 是否暫停，或連線是否被擋 |
+| 登入顯示系統連線錯誤 | 同上；再看 Vercel 的 Logs，搜尋 `API_ERROR` |
+| 所有人突然被登出 | `JWT_SECRET` 是否被更換 |
+| 收不到重設信 | 目前的寄信限制，見[專案狀態](project-status.md#已知問題) K-02 |
+| 重設信的連結打不開 | `NEXT_PUBLIC_APP_URL` 是否正確，連結是否超過一小時 |
+| 在自己電腦上地圖是一片淺綠色 | 正常，`pnpm dev` 使用假地圖，見[避免 Google 費用](#避免-google-費用) |
+| 「今天的搜尋次數已達上限」 | 單一瀏覽器一天搜尋超過 60 次。若使用者沒有這樣操作，可能是程式重複呼叫 |
+| 指令「不是內部或外部命令」 | 重新執行 `pnpm install` |
+| CI 的 size 失敗 | 新功能讓頁面變大；先找原因，不要直接調高上限 |
 
-沒有測試 script 或已找到的專案內 CI，但已提供上述針對性測試。後續程式碼變更依影響執行檢查，不預設每次完整 build；文件變更只需事實、連結與差異檢查。將未執行、環境阻擋和實際失敗分開記錄。
+伺服器紀錄只包含錯誤名稱與訊息（限制見[伺服器規則](rules/server.md)）。
 
-## 人工回歸
+## 展示前人工檢查
 
-執行前使用獨立測試帳號與非正式資料庫，記錄版本／commit、瀏覽器、環境、結果及錯誤。搜尋會建檔、回報與收藏會寫資料、忘記密碼會寄信；不要把這些當純瀏覽。
+用手機開啟正式網站：
 
-目前使用者確認沒有獨立測試環境；如依明確授權在共用資料庫測試，只使用專用帳號與可辨識資料，記錄新增內容，不修改或刪除其他使用者資料。2026-10-30 第二輪新增 2 帳號、1 店家、2 回報，均已安全清理並驗證無殘留。
+- [ ] 地圖出現，允許定位後移到目前位置
+- [ ] 搜尋有結果，篩選有反應
+- [ ] 開啟店家、往下拖可關閉
+- [ ] 登入、收藏、收藏頁看得到、取消收藏
+- [ ] 切換手機語言後文字正確
 
-下列為待執行的驗收清單，不代表現有功能均已通過：
-
-- [ ] `/` 導向 `/map`；桌面與手機寬度可正常使用，抽屜與返回操作正常。
-- [ ] 未登入可以搜尋、篩選、看詳情；會員操作具有正確的登入與權限限制。
-- [ ] 定位同意、拒絕、逾時皆可繼續操作；拒絕時不顯示假定位標記。
-- [ ] 搜尋不同區域、相近區域、空結果、快速重複搜尋；結果、loading、重試與錯誤通知合理。
-- [ ] 單一與多個篩選條件符合預期；目前實作是 OR，若要改為 AND 應先確認需求。
-- [ ] 抽屜與 `/map/[id]` 正常顯示；不存在、格式錯誤 ID 與快速切換店家有合理結果。
-- [ ] 註冊、重複 email、錯誤密碼、登入、重新整理與登出正常。
-- [ ] 無 cookie、偽造／過期 cookie、不同帳號的資料存取皆被正確處理；不能只確認頁面按鈕。
-- [ ] 新增／取消收藏後，詳情、收藏頁、地圖標記同步；重複點擊不產生重複紀錄。
-- [ ] 回報成功後店家聚合與已回報狀態更新；重複回報、非法值與 API 失敗顯示合理訊息。
-- [ ] 密碼重設郵件可送達，連結指向正確環境；過期與使用過的連結失效，新密碼符合規則。
-- [ ] 中、英、日切換與重新整理後偏好保留，相關頁面與郵件文字完整。
-- [ ] 資料庫、Maps 或寄信服務失敗時，有可理解的提示與足夠的伺服器錯誤紀錄。
-
-## 部署與回復
-
-README 記載部署於 Vercel，但帳號、分支對應、實際部署設定與正式 DB 拓樸尚未驗證；不能據此假設有自動部署或自動備份。
-
-部署前記錄目前可用的 commit／部署版本與這次檢查結果，確認目標環境設定。schema、索引與資料變更須另列操作計畫；`pnpm build` 不負責同步資料庫。程式碼回退也不會還原資料庫資料。
-
-部署後使用已授權的環境執行核心 smoke check；若失敗，使用已確認的部署平台回復流程並核對資料相容性。平台存取方式與具體操作步驟待實際核對後補入，不記錄登入憑證。
-
-資料庫維護待確認：
-
-- 備份提供者、排程、保留期限、負責人與最近一次成功備份。
-- 在獨立測試環境還原備份，確認 User／Cafe／Favorite／Report 數量、關聯與唯一索引。
-- 回報 transaction 所需 MongoDB 拓樸是否滿足目前部署條件。
-- 可接受的資料損失時間與恢復時間；目前未設定／未驗證。
-
-## 常見故障定位
-
-| 現象 | 優先檢查 |
-| --- | --- |
-| 全站顯示 DB 不可用 | DatabaseGuard、伺服器連線錯誤、DB 服務／網路與環境變數是否提供；不要輸出連線字串 |
-| 地圖載入或搜尋失敗 | 瀏覽器 console／network、Maps 與 Places 啟用狀態、金鑰網站/API 限制、額度及帳務 |
-| 回報 500 | transaction 條件與資料庫服務；重複回報目前回 409、格式錯誤回 400、未登入回 401；其他 catch 尚未記錄原因 |
-| 登入後會員資料為空 | cookie、JWT 設定、me 回應與伺服器 DB；me 目前把多種例外合併為 401 |
-| 密碼重設信未送達 | Resend 設定、寄件者（目前為 onboarding@resend.dev，只能寄給 Resend 註冊信箱）、寄件限制、收件結果與連結來源；SDK 回傳 error 時程式現在會拋錯並由 API 回 500 |
-
-`src/lib/db.ts` 啟用 query log。收集紀錄時避免附上密碼、JWT、重設 token、完整連線字串與個資。外部服務費用、告警、額度和備份狀態須從實際管理平台確認，本次未查證。
-
-頁面已設定逐請求動態渲染，DatabaseGuard 不再於 build 固定產生離線頁。DB 不可用時會顯示降級畫面，恢復後重新整理即可重試。降級畫面仍可能回 HTTP 200，因此展示前必須核對實際內容，不以 HTTP 200 當作健康檢查。
+平時不需要定期巡檢，也不必安排 AI 定期檢查；收到安全通知時再評估更新套件。

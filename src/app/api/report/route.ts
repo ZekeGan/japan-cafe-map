@@ -1,74 +1,44 @@
-import { CafeStatsAggregator } from '@/lib/cafeStats'
-import prisma from '@/lib/db'
-import { getAuthUser } from '@/lib/auth/authWrapper'
-import { reportSchema } from '@/lib/validations/report'
-import { NextResponse } from 'next/server'
+import { z } from 'zod'
+import {
+  CIGARETTE_TYPE,
+  isBlank,
+  NOISE_LEVEL,
+  OUTLET_COVERAGE,
+  SEAT_CAPACITY,
+  SMOKING_AREA,
+} from '@/lib/cafe'
+import { isPlaceId } from '@/lib/rules'
+import { currentUserId, fail, readBody, route } from '@/lib/server/respond'
+import { addReport } from '@/lib/server/store'
 
-const reportRequestSchema = reportSchema.omit({ userId: true }).extend({
-  cafeId: reportSchema.shape.cafeId.regex(/^[a-f\d]{24}$/i),
+const schema = z.object({
+  placeId: z.string().refine(isPlaceId),
+  hasWifi: z.boolean().nullable(),
+  outletCoverage: z.enum(OUTLET_COVERAGE).nullable(),
+  seatCapacity: z.enum(SEAT_CAPACITY).nullable(),
+  noiseLevel: z.enum(NOISE_LEVEL).nullable(),
+  smokingAreaType: z.enum(SMOKING_AREA).nullable(),
+  allowCigaretteType: z.enum(CIGARETTE_TYPE).array().max(4),
+  minConsumption: z.boolean().nullable(),
+  timeLimit: z.boolean().nullable(),
+  isBookingRequired: z.boolean().nullable(),
 })
 
-export async function POST(request: Request) {
-  try {
-    const user = await getAuthUser()
-    if (!user) {
-      return NextResponse.json({ error: '請先登入' }, { status: 401 })
-    }
+export const POST = route(async (req: Request) => {
+  const userId = await currentUserId()
+  if (!userId) return fail(401, 'UNAUTHORIZED')
 
-    const result = reportRequestSchema.safeParse(
-      await request.json().catch(() => null)
-    )
-    if (!result.success) {
-      return NextResponse.json({ error: '資料格式不正確' }, { status: 400 })
-    }
-    const { cafeId, ...reportData } = result.data
-    const userId = user.id
+  const input = schema.safeParse(await readBody(req))
+  if (!input.success) return fail(400, 'INVALID_INPUT')
 
-    const report = await prisma.$transaction(async tx => {
-      // 1. 建立 Report
-      const newReport = await tx.report.create({
-        data: {
-          user: { connect: { id: userId } },
-          cafe: { connect: { id: cafeId } },
-          ...reportData,
-        },
-      })
+  const { placeId, ...stats } = input.data
+  if (isBlank(stats)) return fail(400, 'INVALID_INPUT')
 
-      // 2. 獲取所有報告並統計
-      const allReports = await tx.report.findMany({ where: { cafeId } })
-      const stats = new CafeStatsAggregator(allReports)
-
-      // 3. 更新 Cafe (直接呼叫封裝好的邏輯)
-      await tx.cafe.update({
-        where: { id: cafeId },
-        data: {
-          hasWifi: stats.getMajority('hasWifi'),
-          minConsumption: stats.getMajority('minConsumption'),
-          timeLimit: stats.getMajority('timeLimit'),
-          isBookingRequired: stats.getMajority('isBookingRequired'),
-
-          allowCigaretteType: stats.getUnion('allowCigaretteType'),
-
-          outletCoverage: stats.getMode('outletCoverage'),
-          seatCapacity: stats.getMode('seatCapacity'),
-          noiseLevel: stats.getMode('noiseLevel'),
-          smokingAreaType: stats.getMode('smokingAreaType'),
-        },
-      })
-
-      return newReport
-    })
-
-    return NextResponse.json({ message: '成功', data: report }, { status: 201 })
-  } catch (error) {
-    if (
-      typeof error === 'object' &&
-      error !== null &&
-      'code' in error &&
-      error.code === 'P2002'
-    ) {
-      return NextResponse.json({ error: '已回報過此店家' }, { status: 409 })
-    }
-    return NextResponse.json({ error: '伺服器內部錯誤' }, { status: 500 })
-  }
-}
+  const cafe = await addReport(userId, placeId, {
+    ...stats,
+    allowCigaretteType: [...new Set(stats.allowCigaretteType)],
+  })
+  return cafe
+    ? Response.json(cafe, { status: 201 })
+    : fail(409, 'ALREADY_REPORTED')
+})

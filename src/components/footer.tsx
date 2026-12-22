@@ -1,72 +1,62 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
 'use client'
 
-import { useAuth } from '@/context/authContext'
-import { Heart, House, LogIn, User } from 'lucide-react'
 import Link from 'next/link'
-import { FAVOTITE, LOGIN, MAP, PROFILE } from '@/constant/router'
-import { cloneElement, ReactElement } from 'react'
-import { useTranslation } from '@/context/languageContext'
+import { Heart, House, LogIn, User, type LucideIcon } from 'lucide-react'
+import { useTranslation } from '@/lib/client/i18n'
+import { useSession } from '@/lib/client/session'
 
 const Item = ({
   href,
   label,
-  icon,
+  icon: Icon,
 }: {
   href: string
   label: string
-  icon: ReactElement
-}) => {
-  return (
-    <Link
-      href={href}
-      className="flex flex-col items-center gap-1 active:scale-95 transition"
-    >
-      {cloneElement(icon, {
-        className: 'w-5',
-      } as any)}
-      <div className="text-xs font-bold">{label}</div>
-    </Link>
-  )
-}
+  icon: LucideIcon
+}) => (
+  <Link
+    href={href}
+    className="flex flex-col items-center gap-1 transition active:scale-95"
+  >
+    <Icon className="w-5" />
+    <div className="text-xs font-bold">{label}</div>
+  </Link>
+)
 
-const Footer = () => {
-  const { t } = useTranslation() // 初始化翻譯功能
-  const { user } = useAuth()
+export default function Footer() {
+  const { common } = useTranslation().t
+  const { user } = useSession()
 
   return (
-    <footer className="bg-white shadow-sm z-10 grid grid-cols-3 py-1 h-13">
+    <nav className="grid h-13 grid-cols-3 bg-white py-1 shadow-sm">
       <Item
-        href={MAP}
-        label={t.common.map}
-        icon={<House />}
+        href="/map"
+        label={common.map}
+        icon={House}
       />
-
       {user ? (
         <>
           <Item
-            href={FAVOTITE}
-            label={t.common.favorite}
-            icon={<Heart />}
+            href="/favorite"
+            label={common.favorite}
+            icon={Heart}
           />
           <Item
-            href={PROFILE}
-            label={t.common.profile}
-            icon={<User />}
+            href="/profile"
+            label={common.profile}
+            icon={User}
           />
         </>
       ) : (
         <>
           <div />
           <Item
-            href={LOGIN}
-            label={t.common.login}
-            icon={<LogIn />}
+            href="/login"
+            label={common.login}
+            icon={LogIn}
           />
         </>
       )}
-    </footer>
+    </nav>
   )
 }
-
-export default Footer

@@ -1,100 +1,106 @@
-# 專案架構與資料流
+# 架構
 
-最後核對：2026-10-30。依本機程式碼、隔離回歸與本機實際資料庫／瀏覽器測試整理；未驗證遠端部署與真實郵件收件。
+最後更新：2026-12-23，版本 0.2.0
 
-## 系統邊界
+**何時讀**：要找某個功能的程式在哪、API 怎麼用、資料怎麼流動時。依標題讀需要的那一節。
 
-瀏覽器執行地圖、定位、篩選、表單與會員狀態。Next.js Route Handlers 負責會員 API、店家建檔、回報與收藏；Prisma 連接 MongoDB。密碼重設郵件由伺服器透過 Resend 發送。
+白話版說明請看[文件總覽](README.md)，選擇這些做法的原因請看[決策紀錄](decisions.md)。
 
-Google Places 搜尋目前直接在瀏覽器執行，並非 README 所描述的全由伺服器取回。`NEXT_PUBLIC_GOOGLE_MAPS_API_KEY` 是瀏覽器可見設定，金鑰限制須在 Google Cloud 核對。
+## 全貌
 
-## 目錄與頁面
+```mermaid
+flowchart LR
+  P[瀏覽器：頁面與地圖]
+  S[Vercel：靜態頁面]
+  A[Vercel：API]
+  G[Google 地圖與 Places]
+  D[(MongoDB Atlas 東京)]
+  R[Resend 寄信]
+  P -->|1 取得頁面| S
+  P -->|2 地圖、店名、地址、位置| G
+  P -->|3 設施資料、會員、收藏、回報| A
+  A --> D
+  A -->|只有重設密碼時| R
+```
+
+兩個核心原則：
+
+1. **頁面不等資料庫。** 頁面事先做好，會員與店家資料在畫面出現後才取得。
+2. **Google 的歸 Google，社群的歸我們。** 店名與地址由瀏覽器向 Google 取得；我們只存 Google 店家編號與社群回報。
+
+## 檔案分工
 
 | 位置 | 職責 |
 | --- | --- |
-| `src/app/page.tsx` | `/` 導向 `/map` |
-| `src/app/map/page.tsx` | 地圖與店家詳情抽屜 |
-| `src/app/map/[id]/page.tsx` | 店家獨立頁，先查資料庫確認存在，再由共用 `ShopInfo` 請求詳情 |
-| `src/app/favorite/page.tsx` | `/favorite` 收藏清單與移除操作 |
-| `src/app/(auth)/` | 登入、註冊、個人頁、忘記與重設密碼；路由群組不出現在 URL |
-| `src/app/api/` | HTTP API，見下表 |
-| `src/components/map.tsx` | 地圖呈現、標記與篩選 |
-| `src/components/mapHooks.ts` | `useGeolocation`、`useCafeShops`（Places 搜尋、結果合併） |
-| `src/components/shopInfo.tsx` | 詳情容器：載入資料、收藏切換、詳情／編輯切換 |
-| `src/components/shop/` | `shopDetail`（詳情呈現）、`shopForm`（回報表單）、`shopParts`（共用小元件） |
-| `src/components/ui/` | 共用 UI 元件 |
-| `src/lib/validations/` | Zod 表單／會員驗證定義；不代表所有 API 都已套用 |
-| `src/constant/` | 路由名稱、預設座標 |
+| `src/app/**/page.tsx` | 各個頁面 |
+| `src/app/api/**/route.ts` | API：檢查輸入 → 確認身分 → 呼叫資料層 → 回覆 |
+| `src/proxy.ts` | 未登入開啟 `/favorite`、`/profile` 時導向登入頁 |
+| `src/components/map/` | `cafeMap`（地圖頁）、`markers`、`markerLayer`（把標記放到地圖上） |
+| `src/components/shop/` | 抽屜、詳情、回報表單、收藏清單、舊網址轉址 |
+| `src/components/auth/authForm.tsx` | 登入、註冊、忘記與重設密碼共用的表單 |
+| `src/components/ui.tsx` | 按鈕、標籤、輸入欄等基本零件 |
+| `src/lib/cafe.ts` | 店家設施的定義，全站共用 |
+| `src/lib/{cafeStats,filters,rules}.ts` | 商業規則：彙整、篩選、輸入檢查。純計算，最容易測試 |
+| `src/lib/client/` | 只在瀏覽器執行：Google、會員狀態、語言、通知、呼叫 API |
+| `src/lib/server/` | 只在伺服器執行：`store`（所有資料庫讀寫）、`db`、`token`、`mail`、`respond` |
+| `src/lib/i18n/` | 三種語言的文字，伺服器寄信也使用 |
 
-`src/app/layout.tsx` 設定 `dynamic = 'force-dynamic'`，依序包入 `DatabaseGuard`、`AuthProvider`、`LanguageProvider`，並顯示 Sonner 通知。`DatabaseGuard` 在請求階段 ping MongoDB；失敗時回傳資料庫不可用 main，不再巢狀輸出 html/body。DB 恢復後重新整理即可重試，不將離線畫面在建置時固定為靜態頁。此選擇讓整站逐請求渲染，適用目前低流量用途。
+各範圍的寫法限制放在 `docs/rules/`，例如[畫面規則](rules/ui.md)與[伺服器規則](rules/server.md)。
 
-## 核心資料流
+## 依任務找檔案
 
-### 地圖搜尋
-
-1. `Map` 載入 Google Maps JavaScript API（目前設定 `beta` 與 `places`）。預設使用常數座標；定位按鈕透過瀏覽器 geolocation 更新位置。
-2. 使用者點擊搜尋此區域，取得地圖中心，呼叫 `Place.searchNearby` 搜尋 cafe。
-3. 搜尋半徑在 zoom >= 17 時為 500 公尺，其餘為 1500 公尺。與上次搜尋位置距離小於 800 公尺時略過搜尋。
-4. 瀏覽器將 Google 店家欄位送到 `POST /api/cafe/query`。此端點雖名為 query，實際會寫入資料庫。
-5. API 依 `googlePlaceId` upsert；既有店家使用空的 `update`，不更新 Google 欄位。回應內的 `id` 已是本地 MongoDB ID。
-6. 前端依本地 ID 合併新結果與已載入結果，並合併會員收藏。篩選在前端進行，多個條件目前採任一符合（OR）。「無時限」只符合 timeLimit=false，unknown/null 不算符合；詳情與表單一致，true 表示限時。
-
-定位授權成功才顯示目前位置標記。拒絕定位、搜尋失敗與快速連續操作的實際體驗尚待人工驗證。
-
-### 店家詳情與回報
-
-1. 地圖點選標記後，以本地店家 ID 開啟 `ShopInfo`。
-2. `GET /api/cafe/[id]` 回傳店家與 `_count.reports`，型別宣告在 `src/types/global.d.ts`。
-3. 登入者在前端填寫 `reportSchema` 表單，送出到 `POST /api/report`。API 驗證 JWT、由 token 取得 userId，使用去除 userId 的 schema 驗證回報並移除未定義欄位。
-4. API 在 transaction 中建立 Report、查詢該店所有回報，再以 `CafeStatsAggregator` 更新 Cafe 聚合欄位。
-5. 布林值略過 null/undefined，有效票嚴格過半為 true，平票為 false；預設最少 1 票。
-6. 列舉使用眾數，平票結果依目前迭代順序決定；查詢沒有指定排序，不應視為穩定的產品規則。
-7. 菸品類型保留出現次數大於總回報數 20% 的項目。`getUnion` 名稱不代表無條件保留所有項目。
-
-此為分類欄位的社群聚合，不是一般五星或數值平均評分。目前 API 建立回報，未提供編輯／刪除回報端點；資料庫有一人一店一份回報的唯一約束，重複建立回傳 409。表單檢查 HTTP 結果，失敗時保留輸入並顯示三語系錯誤通知；成功後重新取得店家聚合及會員狀態，再關閉編輯。提交期間停用送出按鈕以避免重複請求。
-
-### 會員與收藏
-
-- 註冊／登入 API 使用 Zod；密碼以 bcrypt hash 儲存。登入簽發有效期 24 小時的 HS256 JWT。
-- JWT 存在 `auth-token` cookie，設定 httpOnly、sameSite=lax、path=/；production 時 secure=true。
-- `AuthProvider` 呼叫 `/api/auth/me` 驗證 JWT 並取得會員與關聯資料；`refreshUser` 供操作後更新狀態。
-- `src/lib/auth/authWrapper.ts` 提供 `getAuthUser`，收藏與回報 API 使用它驗證 HS256 JWT 與 ObjectId 格式的 sub；缺少 token／密鑰或驗證失敗回傳 null。
-- `src/proxy.ts` 匹配 `/profile/:path*` 與 `/favorite/:path*`，驗證 HS256 JWT、期限與 sub 格式；缺失／偽造／過期 token 導向登入頁。API 仍自行驗證身分，不能以頁面導向代替資料權限。
-- 收藏 GET 查詢已驗證會員的收藏；POST 依已驗證會員與 body 的 `cafeId` 切換新增／刪除。舊前端傳來的 userId 不作為資料存取依據，cafeId 必須符合 ObjectId 格式。
-- 忘記密碼建立 32-byte 隨機 token，原值與一小時有效期限存入 User；郵件使用 `NEXT_PUBLIC_APP_URL` 組合連結。重設成功會清空 token 與期限。
-- `sendResetPasswordEmail` 檢查 Resend 回傳的 error，失敗拋出例外，forgot-password API 回 500；不再以已完成的 Promise 當作寄信成功。寄送前仍會儲存 token，相關重試策略留待後續。
-
-## API 導覽
-
-| 方法與路徑 | 行為 | 目前的驗證／限制 |
-| --- | --- | --- |
-| POST `/api/auth/register` | 建立使用者 | registerSchema、重複 email 查詢 |
-| POST `/api/auth/login` | 驗證密碼並設定 cookie | loginSchema、bcrypt |
-| POST `/api/auth/logout` | 刪除 cookie | 無資料庫寫入 |
-| GET `/api/auth/me` | 取得目前會員與關聯 | JWT 驗證 |
-| POST `/api/auth/forgot-password` | 建立 token 並寄信 | 查詢 email；未套用 forgotPasswordSchema |
-| POST `/api/auth/reset-password/[token]` | 更新密碼 | 檢查 token 與期限；使用 resetPasswordSchema 的 password 欄位規則，保留只送 password 的請求格式 |
-| POST `/api/cafe/query` | 批次建檔／取回店家 | 確認 body 是陣列且每筆為含字串 `id` 的物件，無完整逐筆 schema 或登入驗證 |
-| GET `/api/cafe/[id]` | 店家詳情與回報數 | 不存在時 404；未預先驗證 ID 格式 |
-| POST `/api/report` | 建立回報與更新聚合 | JWT 身分、回報 schema、ObjectId 格式 cafeId；重複回報 409 |
-| GET `/api/favorite` | 查詢目前會員收藏 | JWT 身分；忽略客戶端 userId |
-| POST `/api/favorite` | 切換收藏 | JWT 身分、ObjectId 格式 cafeId；忽略客戶端 userId |
-
-## 資料模型
-
-來源：`prisma/schema.prisma`。User、Cafe、Favorite、Report 的主鍵與關聯使用 MongoDB ObjectId。
-
-| 模型 | 重要欄位／約束 |
+| 要改什麼 | 看哪些檔案 |
 | --- | --- |
-| User | email 唯一、password hash、name、密碼重設 token／期限 |
-| Cafe | googlePlaceId 唯一、Google 基本資料、內嵌 Location、社群聚合欄位 |
-| Favorite | userId、cafeId、createdAt；目前沒有兩者的複合唯一約束 |
-| Report | userId、cafeId、設施／規範回報；`@@unique([cafeId, userId])` |
+| 地圖、搜尋、定位 | `src/components/map/`、`src/lib/client/{places,shops}.ts` |
+| 篩選、彙整、輸入規則 | `src/lib/{filters,cafeStats,rules}.ts` |
+| 店家詳情、回報、收藏 | `src/components/shop/` |
+| 登入與權限 | `src/lib/server/{token,respond}.ts`、`src/proxy.ts`、`src/lib/client/session.ts`、`src/components/auth/authForm.tsx` |
+| 資料庫 | `src/lib/server/{store,db}.ts`，欄位見[資料模型](data-model.md) |
+| Google 查詢與每日上限、開發用假地圖 | `src/lib/client/{places,googleLimit}.ts`、`src/dev/fakeGoogle.js` |
+| 多語系 | `src/lib/i18n/locales/`、`src/lib/client/i18n.ts` |
+| 找不到頁面、頁面出錯 | `src/app/{not-found,error,global-error}.tsx` |
+| 測試 | `tests/`，說明見[測試](testing.md) |
 
-Cafe 與 Report 共用 Wi-Fi、插座、座位、噪音、吸菸、低消、限時及預約等欄位。null 表示未知，不可一律當作 false。schema 的唯一約束是否已同步到實際資料庫，本次未驗證。
+## 主要流程
 
-## 多語系與型別注意事項
+**搜尋（F-02）**：`cafeMap` 取得地圖中心 → `searchShops` 向 Google 搜尋並立即顯示標記 → 以店家編號呼叫 `GET /api/cafe` 補上設施資料。最後一步失敗時標記仍在，只顯示通知。
 
-- `src/lib/i18n/locales/` 提供 en、ja、zh。預設 en，LanguageProvider 優先讀 localStorage `lang`，再參考瀏覽器語言。
-- Server 郵件由 `getServerTranslation` 取得翻譯。
-- `/api/auth/me` 的 reports 回傳 id 與 cafeId，供既有 UI 判斷已回報店家。`authContext.tsx` 的 UserData 只宣告實際選取的會員與關聯欄位。
+**詳情（F-04）**：地圖上已有的店直接用現有資料開啟，不需再連線。直接開啟 `/map/<編號>` 時，才向 Google 取店名、向 API 取設施資料。
+
+**回報（F-09）**：`POST /api/report` → 店家不存在時建檔 → 在同一個資料庫交易中，先更新店家的 `lastReportId` 取得順序，再新增回報、讀取該店所有回報、更新彙整。交易內任何一步失敗就全部取消。多人同時回報時，衝突的一方會自動重做。
+
+**登入（F-05）**：簽發 24 小時的憑證（JWT，HS256），放在 `auth-token` cookie：網頁程式讀不到（HttpOnly）、限制跨站送出（SameSite=Lax），正式環境只走 HTTPS。每次開啟網站呼叫一次 `GET /api/auth/me`，取得會員、收藏與已回報的店。
+
+## API
+
+失敗一律回傳 `{ "error": "代碼" }`，畫面文字由前端依語言翻譯。
+
+| 方法與路徑 | 用途 | 需登入 | 主要錯誤 |
+| --- | --- | --- | --- |
+| `POST /api/auth/register` | 註冊 | | 409 `EMAIL_EXISTS` |
+| `POST /api/auth/login` | 登入 | | 401 `INVALID_CREDENTIALS` |
+| `POST /api/auth/logout` | 登出 | | |
+| `GET /api/auth/me` | 目前會員；未登入回 `{ "user": null }` | | |
+| `POST /api/auth/forgot-password` | 寄重設信 | | 404 `EMAIL_NOT_FOUND` |
+| `POST /api/auth/reset-password/<token>` | 設定新密碼 | | 400 `LINK_EXPIRED` |
+| `GET /api/cafe?placeIds=a,b` | 查設施資料，最多 50 間；只回傳已建檔的店 | | |
+| `GET /api/cafe/<舊編號>` | 舊網址編號換成 Google 編號 | | 404 `NOT_FOUND` |
+| `PUT`、`DELETE /api/favorite/<placeId>` | 加入、移除收藏；重複呼叫結果相同 | 是 | 401 `UNAUTHORIZED` |
+| `POST /api/report` | 送出回報 | 是 | 409 `ALREADY_REPORTED` |
+
+共通錯誤：400 `INVALID_INPUT`、503 `UNAVAILABLE`（資料庫連不上，約等 5 秒）、500 `INTERNAL_ERROR`。
+
+## 頁面
+
+| 網址 | 產生方式 |
+| --- | --- |
+| `/map`、`/favorite`、`/profile`、`/login`、`/register`、`/forgot-password` | 建置時做好 |
+| `/map/<編號>` | 第一次有人開啟時做好，之後重複使用 |
+| `/reset-password/<token>` | 每次產生 |
+| `/` | 轉到 `/map` |
+
+## 使用的工具
+
+執行時共 8 個：`next`、`react`、`react-dom`（網站框架）、`mongodb`（資料庫）、`jose`（登入憑證）、`bcryptjs`（密碼雜湊）、`zod`（檢查 API 輸入，只在伺服器）、`lucide-react`（圖示）。
+
+開發時另外使用 TypeScript、Tailwind CSS、ESLint、Prettier。

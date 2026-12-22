@@ -53,10 +53,10 @@ Google Maps ではカフェの場所は分かっても、電源や Wi-Fi があ�
 | 層             | 技術                                     |
 | -------------- | ---------------------------------------- |
 | フロントエンド | Next.js（App Router）、React、TypeScript |
-| スタイル       | Tailwind CSS、shadcn/ui（Radix）         |
+| スタイル       | Tailwind CSS                             |
 | 地図           | Google Maps JavaScript API、Places API   |
 | バックエンド   | Next.js Route Handlers                   |
-| データベース   | MongoDB + Prisma                         |
+| データベース   | MongoDB（公式ドライバー）                |
 | メール         | Resend（パスワード再設定）               |
 | デプロイ       | Vercel                                   |
 
@@ -64,10 +64,11 @@ Google Maps ではカフェの場所は分かっても、電源や Wi-Fi があ�
 
 ## アーキテクチャの要点
 
-- **ブラウザ側の Places 検索**：Maps JavaScript API で近くの店を探し、Next.js API が Google Place ID で upsert します。既存の店舗データは Google から自動更新されません。
+- **静的ページ**：すべてのページは事前に生成され、データベースを待ちません。データベースが停止しても地図と検索は使えます。
+- **Google のデータは保存しない**：店名と住所はブラウザが Google から直接取得し、データベースには店舗 ID とユーザーの報告だけを保存します。
 - **認証付きの投稿**：報告・お気に入り API はサーバーで検証したセッションの ID を使い、クライアントから送られた userId は信用しません。送信に失敗してもフォームの入力内容は残ります。
-- **コミュニティ集計**：真偽値は厳密な過半数、カテゴリは最頻値、喫煙の種類は出現頻度のしきい値で決めます。「不明」は false と区別され、同じ店への報告は 1 人 1 回です。
-- **リクエスト時のデータベース確認**：ページは動的に描画されるため、ビルド中の DB 停止が静的な画面として固定されることはありません。復旧後は再読み込みで再試行できます。
+- **コミュニティ集計**：各項目は最も多い回答を採用し、同数の場合は新しい報告を優先します。「不明」と「なし」は区別され、同じ店への報告は 1 人 1 回です。
+- **サイズの上限**：ページの JavaScript が 150 KB（brotli 圧縮後）を超えると CI が失敗します。
 
 ---
 
@@ -75,7 +76,7 @@ Google Maps ではカフェの場所は分かっても、電源や Wi-Fi があ�
 
 ### 必要なもの
 
-- Node.js 24 推奨（Next.js 16 は 20.9 以上が必要）
+- Node.js 24
 - pnpm（バージョンは `package.json` で固定）
 - **Maps JavaScript API** と **Places API** を有効にした [Google Cloud](https://console.cloud.google.com/) プロジェクト
 - トランザクション対応の MongoDB（レプリカセットまたは MongoDB Atlas）
@@ -104,13 +105,7 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 - ブラウザ用の Maps キーは、Google Cloud でウェブサイトと API を制限してください。
 - `DATABASE_URL`、`JWT_SECRET`、`RESEND_API_KEY` はサーバー側のみで使用します。
 - `NEXT_PUBLIC_APP_URL` はパスワード再設定リンクに使われます。実際のオリジンを設定し、変更後はサーバーを再起動してください。
-- 送信元は `onboarding@resend.dev`（`src/lib/mail.ts`）で、Resend アカウントのメールアドレスにしか送れません。他の宛先に送るには、Resend でドメインを認証し送信元を変更してください。
-
-初回実行前に Prisma クライアントを生成します（データベースのスキーマやインデックスは変更されません）。
-
-```bash
-pnpm exec prisma generate
-```
+- 送信元は `onboarding@resend.dev`（`src/lib/server/mail.ts`）で、Resend アカウントのメールアドレスにしか送れません。他の宛先に送るには、Resend でドメインを認証し送信元を変更してください。
 
 ### ローカルで実行
 
@@ -122,22 +117,26 @@ pnpm dev
 
 ### コマンド
 
-| コマンド                 | 用途                                                                        |
-| ------------------------ | --------------------------------------------------------------------------- |
-| `pnpm dev`               | 開発サーバー                                                                |
-| `pnpm check`             | lint、型チェック、テスト（DB・メール送信は不要）                            |
-| `pnpm build`             | Prisma クライアント生成とビルド。フォント取得にネットワークが必要な場合あり |
-| `pnpm start`             | 本番ビルドを起動                                                            |
-| `pnpm format <ファイル>` | 指定ファイルを Prettier で整形                                              |
+| コマンド                 | 用途                                             |
+| ------------------------ | ------------------------------------------------ |
+| `pnpm dev`               | 開発サーバー（偽の地図、Google 料金なし）        |
+| `pnpm dev:google`        | 同上、本物の Google マップを使用（課金対象）     |
+| `pnpm check`             | lint、型チェック、テスト（DB・メール送信は不要） |
+| `pnpm test:db`           | ローカルの MongoDB レプリカセットを使うテスト    |
+| `pnpm test:e2e`          | ブラウザテスト（先にビルド。同じ DB を使用）     |
+| `pnpm build`             | 本番ビルド                                       |
+| `pnpm size`              | ビルド後にページサイズを確認                     |
+| `pnpm start`             | 本番ビルドを起動                                 |
+| `pnpm format <ファイル>` | 指定ファイルを Prettier で整形                   |
 
 本番環境では、ホスティング先で環境変数を設定してください。
 
 ---
 
-## メンテナンス用ドキュメント
+## ドキュメント
 
-必要に応じて保守する小さな個人の展示作品です。以下のドキュメントは繁体字中国語で書かれています。
-[保守ガイド](docs/maintenance.md) · [アーキテクチャ](docs/architecture.md) · [現在の課題](docs/project-status.md) · [変更履歴](CHANGELOG.md)
+繁体字中国語で書かれています。[ドキュメント一覧](docs/README.md)から始めてください。
+[仕様](docs/spec.md) · [アーキテクチャ](docs/architecture.md) · [データモデル](docs/data-model.md) · [設計判断](docs/decisions.md) · [運用](docs/maintenance.md) · [テスト](docs/testing.md) · [CI/CD](docs/ci-cd.md) · [状況](docs/project-status.md) · [変更履歴](CHANGELOG.md)
 
 ---
 

@@ -1,32 +1,29 @@
-import { NextResponse } from 'next/server'
-import crypto from 'crypto'
-import prisma from '@/lib/db'
-import { sendResetPasswordEmail } from '@/lib/mail' // 導入發信功能
+import { createHash, randomBytes } from 'node:crypto'
+import { z } from 'zod'
+import { isEmail } from '@/lib/rules'
+import { sendResetPasswordEmail } from '@/lib/server/mail'
+import { fail, readBody, route } from '@/lib/server/respond'
+import { findUserByEmail, savePasswordResetToken } from '@/lib/server/store'
 
-export async function POST(req: Request) {
-  try {
-    const { email, locale } = await req.json()
-    const user = await prisma.user.findUnique({ where: { email } })
+const ONE_HOUR = 60 * 60 * 1000
 
-    if (!user) {
-      return NextResponse.json({ message: '此郵箱未註冊' }, { status: 404 })
-    }
+const schema = z.object({
+  email: z.string().refine(isEmail),
+  locale: z.enum(['zh', 'en', 'ja']).catch('en'),
+})
 
-    const token = crypto.randomBytes(32).toString('hex')
-    const expires = new Date(Date.now() + 3600000)
+export const POST = route(async (req: Request) => {
+  const input = schema.safeParse(await readBody(req))
+  if (!input.success) return fail(400, 'INVALID_INPUT')
 
-    await prisma.user.update({
-      where: { email },
-      data: { resetPasswordToken: token, resetPasswordExpires: expires },
-    })
+  const user = await findUserByEmail(input.data.email)
+  if (!user) return fail(404, 'EMAIL_NOT_FOUND')
 
-    // --- 核心變更：發送真實郵件 ---
-    await sendResetPasswordEmail(email, token, locale)
-    // ----------------------------
+  // 資料庫只存雜湊值，即使資料外洩也無法還原成可用的連結
+  const token = randomBytes(32).toString('hex')
+  const hash = createHash('sha256').update(token).digest('hex')
+  await savePasswordResetToken(user._id, hash, new Date(Date.now() + ONE_HOUR))
+  await sendResetPasswordEmail(user.email, token, input.data.locale)
 
-    return NextResponse.json({ message: '連結已發送至您的信箱' })
-  } catch (error) {
-    console.error(error)
-    return NextResponse.json({ message: '發送郵件失敗' }, { status: 500 })
-  }
-}
+  return Response.json({ ok: true })
+})

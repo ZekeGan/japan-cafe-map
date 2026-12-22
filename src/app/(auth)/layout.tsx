@@ -1,11 +1,10 @@
-import DetailLayout from '@/components/container/detailLayout'
+import type { ReactNode } from 'react'
+import DetailLayout from '@/components/detailLayout'
 
-const Layout = ({ children }: { children: React.ReactNode }) => {
+export default function AuthLayout({ children }: { children: ReactNode }) {
   return (
     <DetailLayout>
-      <div className="h-full flex flex-col justify-center px-4">{children}</div>
+      <div className="flex flex-1 flex-col justify-center p-4">{children}</div>
     </DetailLayout>
   )
 }
-
-export default Layout

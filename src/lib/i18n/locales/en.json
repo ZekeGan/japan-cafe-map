@@ -9,7 +9,9 @@
     "favorite": "Favorite",
     "profile": "Profile",
     "login": "Login",
-    "loading": "Loading..."
+    "loading": "Loading...",
+    "back": "Back",
+    "remove": "Remove"
   },
   "map": {
     "filter": {
@@ -23,7 +25,10 @@
     "error": {
       "geolocationNotSupported": "Geolocation is not supported by your browser",
       "fetchCafesFailed": "Failed to load nearby cafes. Please try again.",
-      "fetchShopInfoFailed": "Failed to fetch shop info"
+      "fetchShopInfoFailed": "Failed to fetch shop info",
+      "loadFailed": "Failed to load the map. Please reload the page.",
+      "communityUnavailable": "Community data is temporarily unavailable",
+      "dailyLimit": "You've reached today's search limit. Please try again tomorrow."
     },
     "aria": {
       "cafeLocation": "Cafe location",
@@ -32,7 +37,8 @@
     "button": {
       "searchThisArea": "Search This Area",
       "relocate": "Relocate"
-    }
+    },
+    "unknownCount": "{count} more cafes have no data yet"
   },
   "shopInfo": {
     "report": {
@@ -40,10 +46,13 @@
     },
     "error": {
       "toggleFavoriteFailed": "Operation failed",
-      "reportFailed": "Could not submit the report or refresh cafe details. Please try again."
+      "reportFailed": "Could not submit the report or refresh cafe details. Please try again.",
+      "emptyReport": "Please fill in at least one item"
     },
     "button": {
-      "editInfo": "Help edit shop info"
+      "editInfo": "Help edit shop info",
+      "openInGoogleMaps": "Open in Google Maps",
+      "favorite": "Favorite"
     },
     "wifi": {
       "available": "Wi-Fi available",
@@ -152,7 +161,6 @@
   "auth": {
     "forgotPassword": {
       "title": "Forgot Password",
-      "emailPlaceholder": "Please enter your email address",
       "successMessage": "Reset link has been sent to your inbox",
       "errorMessage": "An error occurred, please try again later"
     },
@@ -194,6 +202,12 @@
       "title": "Password Requirements:",
       "length": "At least 8 characters",
       "complexity": "Include uppercase, lowercase letters and numbers"
+    },
+    "validation": {
+      "email": "Please enter a valid email address",
+      "password": "The password does not follow the rules",
+      "mismatch": "The two passwords do not match",
+      "required": "This field is required"
     }
   },
   "favorite": {
@@ -201,8 +215,7 @@
     "wifi": "Wi-Fi",
     "smoking": "Smoking Area",
     "outlet": "Outlets",
-    "noData": "No favorite cafes yet",
-    "fetchError": "Failed to fetch favorite cafes"
+    "noData": "No favorite cafes yet"
   },
   "error": {
     "notFound": {
@@ -210,6 +223,12 @@
       "description": "Oops! Page not found...",
       "backHome": "Back to Home",
       "goMap": "Go to Map"
+    },
+    "unavailable": "Service is temporarily unavailable. Please try again later.",
+    "crashed": {
+      "title": "Something went wrong",
+      "description": "An unexpected error occurred on this page.",
+      "retry": "Try again"
     }
   },
   "mail": {

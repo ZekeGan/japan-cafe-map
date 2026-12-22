@@ -1,64 +1,41 @@
-/* eslint-disable @typescript-eslint/no-explicit-any */
-import { Report } from '@prisma/client'
+import { STAT_KEYS, type CafeStats } from '@/lib/cafe'
 
-export class CafeStatsAggregator {
-  private reports: Report[]
-  private minValid: number
-  private total: number
+/** 出現最多次的答案；同票時以較新的回報為準（votes 由新到舊排列） */
+function mostVoted<T>(votes: T[]): T {
+  const counts = new Map<T, number>()
+  for (const vote of votes) counts.set(vote, (counts.get(vote) ?? 0) + 1)
+  // Map 會保留「先出現」的順序，嚴格大於即可讓較新的答案在同票時勝出
+  let winner = votes[0]
+  for (const [vote, count] of counts) {
+    if (count > counts.get(winner)!) winner = vote
+  }
+  return winner
+}
 
-  constructor(reports: Report[], minValid = 1) {
-    this.reports = reports
-    this.minValid = minValid
-    this.total = reports.length
+/**
+ * 把同一間店的所有回報彙整成一份結果。
+ * 沒有人回答的欄位不會出現在結果中，呼叫端就不會用「不知道」蓋掉既有資料。
+ *
+ * @param reports 由新到舊排列
+ */
+export function summarizeReports(
+  reports: Partial<CafeStats>[]
+): Partial<CafeStats> {
+  const result: Record<string, unknown> = {}
+
+  for (const key of STAT_KEYS) {
+    if (key === 'allowCigaretteType') continue
+    const votes = reports.map(r => r[key]).filter(v => v != null)
+    if (votes.length > 0) result[key] = mostVoted<unknown>(votes)
   }
 
-  // 處理布林值：過半數原則
-  getMajority(key: keyof Report): boolean | null {
-    const valid = this.reports.filter(
-      r => r[key] !== null && r[key] !== undefined
+  // 菸品可複選：保留超過 20% 回報者提到的種類
+  const types = reports.flatMap(r => r.allowCigaretteType ?? [])
+  if (types.length > 0) {
+    result.allowCigaretteType = [...new Set(types)].filter(
+      type => types.filter(t => t === type).length > reports.length * 0.2
     )
-    if (valid.length < this.minValid) return null
-
-    const trueCount = valid.filter(r => r[key] === true).length
-    return trueCount > valid.length / 2
   }
 
-  // 處理 Enum：眾數原則
-  getMode<T>(key: keyof Report): T | null {
-    const counts: Record<string, number> = {}
-    let validCount = 0
-
-    this.reports.forEach(r => {
-      const val = r[key] as unknown as string
-      if (val) {
-        counts[val] = (counts[val] || 0) + 1
-        validCount++
-      }
-    })
-
-    if (validCount < this.minValid) return null
-
-    const keys = Object.keys(counts)
-    return keys.reduce((a, b) => (counts[a] > counts[b] ? a : b)) as T
-  }
-
-  // 處理陣列：聯集與雜訊過濾
-  getUnion<T extends string>(key: keyof Report): T[] {
-    const validReports = this.reports.filter(
-      r => Array.isArray(r[key]) && (r[key] as any).length > 0
-    )
-    if (validReports.length < this.minValid) return []
-
-    const counts: Record<string, number> = {}
-    validReports.forEach(r => {
-      ;(r[key] as T[]).forEach(item => {
-        counts[item] = (counts[item] || 0) + 1
-      })
-    })
-
-    // 保留出現率超過 20% 的項目
-    return Object.keys(counts).filter(
-      item => counts[item] > this.total * 0.2
-    ) as T[]
-  }
+  return result as Partial<CafeStats>
 }

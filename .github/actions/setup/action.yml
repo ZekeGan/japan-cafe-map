@@ -1,0 +1,13 @@
+name: 安裝工具與套件
+description: 安裝 pnpm（版本依 package.json）、Node.js 與專案套件
+
+runs:
+  using: composite
+  steps:
+    - uses: pnpm/action-setup@v6
+    - uses: actions/setup-node@v7
+      with:
+        node-version: 24
+        cache: pnpm
+    - run: pnpm install --frozen-lockfile
+      shell: bash

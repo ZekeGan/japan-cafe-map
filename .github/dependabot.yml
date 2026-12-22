@@ -1,0 +1,27 @@
+# 每月檢查一次套件更新，自動開 PR。說明見 docs/ci-cd.md。
+version: 2
+
+updates:
+  # pnpm 也使用 npm 這個名稱
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: monthly
+    groups:
+      npm-minor:
+        update-types: [minor, patch]
+    # 大版本可能需要改程式，不自動開 PR，需要時再請 AI 處理
+    ignore:
+      - dependency-name: '*'
+        update-types: ['version-update:semver-major']
+
+  # GitHub 檢查流程用到的工具；更新是否正常，CI 自己就會驗證
+  - package-ecosystem: github-actions
+    directories:
+      - /
+      - /.github/actions/*
+    schedule:
+      interval: monthly
+    groups:
+      actions:
+        patterns: ['*']

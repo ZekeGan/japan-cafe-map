@@ -14,195 +14,157 @@ import {
   Unplug,
   Wifi,
   WifiOff,
+  type LucideIcon,
 } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import { useTranslation } from '@/context/languageContext'
-import { FeatureItem } from '@/components/shop/shopParts'
+import type { ReactNode } from 'react'
+import { Badge } from '@/components/ui'
+import type { CafeInfo } from '@/lib/cafe'
+import { useTranslation } from '@/lib/client/i18n'
 
-export const ShopDetail = ({ shopInfo }: { shopInfo: CafeWithReports }) => {
+const Feature = ({
+  icon: Icon,
+  empty,
+  wide,
+  children,
+}: {
+  icon?: LucideIcon
+  empty: boolean
+  wide?: boolean
+  children: ReactNode
+}) => (
+  <div
+    className={`flex items-center gap-4 rounded-4xl bg-muted/50 p-4 text-sm ${wide ? 'col-span-2' : ''} ${empty ? 'text-gray-400 opacity-50' : ''}`}
+  >
+    {Icon && <Icon className="shrink-0" />}
+    <div className="flex-1">{children}</div>
+  </div>
+)
+
+const NOISE_HEIGHT = { SILENT: 5, QUIET: 10, MODERATE: 20, VIBRANT: 30 }
+
+/** 噪音示意圖：40 根高低不一的直條，等級越高起伏越大 */
+const NoiseBars = ({ level }: { level: CafeInfo['noiseLevel'] }) => (
+  <div
+    aria-hidden
+    className="flex h-10 items-end justify-between"
+  >
+    {Array.from({ length: 40 }, (_, index) => {
+      const wave = Math.abs(Math.sin(index * 12.9898) * 43758.5453) % 1
+      return (
+        <div
+          key={index}
+          className={`w-1 rounded-full ${level ? 'bg-black' : 'bg-gray-300'}`}
+          style={{
+            height: Math.floor(wave * (level ? NOISE_HEIGHT[level] : 0)) + 5,
+          }}
+        />
+      )
+    })}
+  </div>
+)
+
+export default function ShopDetail({ info }: { info: CafeInfo }) {
   const { t } = useTranslation()
   const s = t.shopInfo
 
-  const {
-    outletCoverage,
-    hasWifi,
-    seatCapacity,
-    noiseLevel,
-    smokingAreaType,
-    allowCigaretteType,
-    minConsumption,
-    timeLimit,
-    isBookingRequired,
-  } = shopInfo
+  /** 是／否／不知道 三種情況各自的文字 */
+  const say = (value: boolean | null, yes: string, no: string) =>
+    value === null ? t.common.noData : value ? yes : no
+
+  const hasOutlet = info.outletCoverage && info.outletCoverage !== 'NONE'
+  const canSmoke = info.smokingAreaType && info.smokingAreaType !== 'NONE'
 
   return (
     <>
-      {shopInfo._count.reports > 0 && (
-        <div>
-          <Badge variant="outline">
-            {t.shopInfo.report.report_count.replace(
-              '{count}',
-              String(shopInfo._count.reports)
-            )}
-          </Badge>
-        </div>
+      {info.reportCount > 0 && (
+        <Badge tone="outline">
+          {s.report.report_count.replace('{count}', String(info.reportCount))}
+        </Badge>
       )}
 
-      <section className="py-4 grid grid-cols-2 gap-2">
-        {/* WIFI */}
-        <FeatureItem
-          isEmpty={hasWifi === null}
-          icon={hasWifi ? <Wifi /> : <WifiOff />}
-          label={
-            hasWifi === null
-              ? t.common.noData
-              : hasWifi
-                ? s.wifi.available
-                : s.wifi.unavailable
-          }
-        />
+      <div className="grid grid-cols-2 gap-2 py-4">
+        <Feature
+          icon={info.hasWifi ? Wifi : WifiOff}
+          empty={info.hasWifi === null}
+        >
+          {say(info.hasWifi, s.wifi.available, s.wifi.unavailable)}
+        </Feature>
 
-        {/* 插座 */}
-        <FeatureItem
-          isEmpty={outletCoverage === null}
-          icon={
-            outletCoverage && outletCoverage !== 'NONE' ? <Plug /> : <Unplug />
-          }
-          label={
-            outletCoverage
-              ? s.outlet[outletCoverage as keyof typeof s.outlet]
-              : t.common.noData
-          }
-        />
+        <Feature
+          icon={hasOutlet ? Plug : Unplug}
+          empty={!info.outletCoverage}
+        >
+          {info.outletCoverage
+            ? s.outlet[info.outletCoverage]
+            : t.common.noData}
+        </Feature>
 
-        {/* 座位 */}
-        <FeatureItem
-          isEmpty={!seatCapacity}
-          icon={<Armchair />}
-          label={
-            seatCapacity
-              ? s.seat[seatCapacity as keyof typeof s.seat]
-              : t.common.noData
-          }
-        />
+        <Feature
+          icon={Armchair}
+          empty={!info.seatCapacity}
+        >
+          {info.seatCapacity ? s.seat[info.seatCapacity] : t.common.noData}
+        </Feature>
 
-        {/* 預約 */}
-        <FeatureItem
-          isEmpty={isBookingRequired === null}
-          icon={isBookingRequired ? <Calendar /> : <CalendarOff />}
-          label={
-            isBookingRequired === null
-              ? t.common.noData
-              : isBookingRequired
-                ? s.booking.required
-                : s.booking.notRequired
-          }
-        />
+        <Feature
+          icon={info.isBookingRequired ? Calendar : CalendarOff}
+          empty={info.isBookingRequired === null}
+        >
+          {say(
+            info.isBookingRequired,
+            s.booking.required,
+            s.booking.notRequired
+          )}
+        </Feature>
 
-        {/* 噪音 */}
-        <FeatureItem
-          className="col-span-2"
-          isEmpty={!noiseLevel}
-          label={
-            <>
-              <div className="flex justify-between items-center mb-4">
-                <div className="text-md font-medium">{s.noise.label}</div>
-                {noiseLevel && (
-                  <Badge>{s.noise[noiseLevel as keyof typeof s.noise]}</Badge>
-                )}
+        <Feature
+          empty={!info.noiseLevel}
+          wide
+        >
+          <div className="mb-4 flex items-center justify-between font-medium">
+            {s.noise.label}
+            {info.noiseLevel && <Badge>{s.noise[info.noiseLevel]}</Badge>}
+          </div>
+          <NoiseBars level={info.noiseLevel} />
+        </Feature>
+
+        <Feature
+          icon={info.minConsumption ? CircleDollarSign : Coffee}
+          empty={info.minConsumption === null}
+        >
+          {say(
+            info.minConsumption,
+            s.minConsumption.required,
+            s.minConsumption.oneDrink
+          )}
+        </Feature>
+
+        <Feature
+          icon={info.timeLimit ? Clock : Infinity}
+          empty={info.timeLimit === null}
+        >
+          {say(info.timeLimit, s.timeLimit.limited, s.timeLimit.unlimited)}
+        </Feature>
+
+        <Feature
+          icon={canSmoke ? Cigarette : CigaretteOff}
+          empty={!info.smokingAreaType}
+          wide
+        >
+          <div className="flex items-center justify-between">
+            {info.smokingAreaType
+              ? s.smoking[info.smokingAreaType]
+              : t.common.noData}
+            {canSmoke && (
+              <div className="flex flex-wrap justify-end gap-1">
+                {info.allowCigaretteType.map(type => (
+                  <Badge key={type}>{s.cigaretteType[type]}</Badge>
+                ))}
               </div>
-
-              <div className="flex items-end justify-between h-10">
-                {Array.from({ length: 40 }).map((_, idx) => {
-                  const param: Record<string, number> = {
-                    SILENT: 5,
-                    QUIET: 10,
-                    MODERATE: 20,
-                    VIBRANT: 30,
-                    default: 0,
-                  }
-
-                  const baseHeight = noiseLevel
-                    ? param[noiseLevel]
-                    : param.default
-                  const randomHeight =
-                    // eslint-disable-next-line react-hooks/purity
-                    Math.floor(Math.random() * baseHeight) + 5
-
-                  return (
-                    <div
-                      key={idx}
-                      className={`w-1 rounded-full ${noiseLevel ? 'bg-black' : 'bg-gray-300'}`}
-                      style={{ height: `${randomHeight}px` }}
-                    />
-                  )
-                })}
-              </div>
-            </>
-          }
-        />
-
-        {/* 低消 */}
-        <FeatureItem
-          isEmpty={minConsumption === null}
-          icon={minConsumption ? <CircleDollarSign /> : <Coffee />}
-          label={
-            minConsumption === null
-              ? t.common.noData
-              : minConsumption
-                ? s.minConsumption.required
-                : s.minConsumption.oneDrink
-          }
-        />
-
-        {/* 限時 */}
-        <FeatureItem
-          isEmpty={timeLimit === null}
-          icon={timeLimit ? <Clock /> : <Infinity />}
-          label={
-            timeLimit === null
-              ? t.common.noData
-              : timeLimit
-                ? s.timeLimit.limited
-                : s.timeLimit.unlimited
-          }
-        />
-
-        {/* 抽菸 */}
-        <FeatureItem
-          className="col-span-2"
-          isEmpty={smokingAreaType === null}
-          icon={
-            smokingAreaType && smokingAreaType !== 'NONE' ? (
-              <Cigarette />
-            ) : (
-              <CigaretteOff />
-            )
-          }
-          label={
-            <div className="flex justify-between items-center w-full">
-              <div>
-                {smokingAreaType
-                  ? (s.smoking[smokingAreaType as keyof typeof s.smoking] ??
-                    t.common.noData)
-                  : t.common.noData}
-              </div>
-              {smokingAreaType &&
-                smokingAreaType !== 'NONE' &&
-                allowCigaretteType && (
-                  <div className="flex items-center justify-end gap-1 flex-wrap ">
-                    {allowCigaretteType.map(d => (
-                      <Badge key={d}>
-                        {s.cigaretteType[d as keyof typeof s.cigaretteType] ??
-                          s.cigaretteType.OTHER}
-                      </Badge>
-                    ))}
-                  </div>
-                )}
-            </div>
-          }
-        />
-      </section>
+            )}
+          </div>
+        </Feature>
+      </div>
     </>
   )
 }

@@ -1,3 +1,4 @@
+# 每次上傳程式時自動檢查。白話說明與設定步驟見 docs/ci-cd.md。
 name: CI
 
 on:
@@ -5,16 +6,89 @@ on:
     branches: [main]
   pull_request:
 
+# 只能讀取程式碼，不能修改儲存庫
+permissions:
+  contents: read
+
+# 同一分支有新版本時取消舊的檢查；main 每個版本各自一組，一定會跑完
+concurrency:
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   check:
+    name: 風格、型別、單元測試
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
         with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec prisma generate
+          persist-credentials: false
+      - uses: ./.github/actions/setup
       - run: pnpm check
+
+  build:
+    name: 建置與下載量
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - run: pnpm build
+      - run: pnpm size
+
+  database:
+    name: 資料庫測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/mongodb
+      - run: pnpm test:db
+
+  # 自行建置而不等 build，兩邊同時跑比較快。使用 runner 內建的 Chrome。
+  e2e:
+    name: 界面測試
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup
+      - uses: ./.github/actions/mongodb
+      - run: pnpm build
+      - run: pnpm test:e2e
+      - name: 保存失敗時的操作紀錄
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  # GitHub 與 Vercel 只需要認這一個名稱，改名會讓兩邊的設定失效。
+  # 新增檢查時，請一併加入 needs。
+  ci-passed:
+    name: ci-passed
+    # 少了 always()，前面失敗時這裡會變成「略過」，而 GitHub 把略過當成通過
+    if: always()
+    needs: [check, build, database, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 確認全部成功
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "check build database e2e: $RESULTS"
+          for result in $RESULTS; do
+            [ "$result" = success ] || exit 1
+          done

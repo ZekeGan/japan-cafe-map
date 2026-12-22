@@ -53,10 +53,10 @@ Google Maps 只告訴你咖啡店在哪裡，卻不會告訴你有沒有插座�
 | 層級   | 技術                                     |
 | ------ | ---------------------------------------- |
 | 前端   | Next.js（App Router）、React、TypeScript |
-| 樣式   | Tailwind CSS、shadcn/ui（Radix）         |
+| 樣式   | Tailwind CSS                             |
 | 地圖   | Google Maps JavaScript API、Places API   |
 | 後端   | Next.js Route Handlers                   |
-| 資料庫 | MongoDB + Prisma                         |
+| 資料庫 | MongoDB（官方驅動程式）                  |
 | 郵件   | Resend（密碼重設）                       |
 | 部署   | Vercel                                   |
 
@@ -64,10 +64,11 @@ Google Maps 只告訴你咖啡店在哪裡，卻不會告訴你有沒有插座�
 
 ## 架構重點
 
-- **在瀏覽器搜尋店家**：前端用 Maps JavaScript API 搜尋附近的咖啡店，再交給 Next.js API 依 Google Place ID 寫入資料庫（已存在就不重複建立）。已存在的店家資料不會自動向 Google 重新同步。
+- **靜態頁面**：所有頁面都事先產生，不需等待資料庫。資料庫停擺時，地圖與搜尋仍可使用。
+- **不保存 Google 的資料**：店名與地址由瀏覽器直接向 Google 取得，資料庫只存店家編號與社群回報。
 - **回報與收藏需要登入**：這兩個 API 只採用伺服器驗證過的登入身分，不會相信前端傳來的 userId。送出失敗時，表單內容會保留。
-- **社群回報的彙整方式**：是非欄位以過半數的結果為準，選項欄位取出現最多的，菸品類型則要出現達一定比例才保留。「未知」和「否」會分開處理，每位使用者對同一間店只能回報一次。
-- **每次請求都檢查資料庫**：頁面採動態渲染，因此建置時資料庫剛好離線，也不會把「資料庫無法使用」的畫面固定進網站。資料庫恢復後，重新整理頁面即可。
+- **社群回報的彙整方式**：每個欄位取最多人選的答案，同票時以較新的回報為準。「未知」和「否」會分開處理，每位使用者對同一間店只能回報一次。
+- **大小上限**：任何頁面的 JavaScript 超過 150 KB（brotli 壓縮後），CI 就會失敗。
 
 ---
 
@@ -75,7 +76,7 @@ Google Maps 只告訴你咖啡店在哪裡，卻不會告訴你有沒有插座�
 
 ### 前置需求
 
-- 建議 Node.js 24（Next.js 16 至少需要 20.9）
+- Node.js 24
 - pnpm（版本固定於 `package.json`）
 - 一個 [Google Cloud](https://console.cloud.google.com/) 專案，並已啟用 **Maps JavaScript API** 和 **Places API**
 - 支援交易（transaction）的 MongoDB，例如 replica set 或 MongoDB Atlas
@@ -104,13 +105,7 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 - 請在 Google Cloud 限制瀏覽器用的 Maps 金鑰，只允許你的網站和需要的 API 使用。
 - `DATABASE_URL`、`JWT_SECRET`、`RESEND_API_KEY` 只能在伺服器端使用，不要公開。
 - `NEXT_PUBLIC_APP_URL` 用來組成密碼重設連結，請填入實際的網站網址。修改設定後要重新啟動伺服器。
-- 寄件者目前是 `onboarding@resend.dev`（見 `src/lib/mail.ts`），只能寄到你註冊 Resend 時使用的信箱。想寄給其他人，需要先在 Resend 驗證自己的網域，再更換寄件者。
-
-第一次執行前，先產生 Prisma client（這個動作不會更動資料庫的結構或索引）：
-
-```bash
-pnpm exec prisma generate
-```
+- 寄件者目前是 `onboarding@resend.dev`（見 `src/lib/server/mail.ts`），只能寄到你註冊 Resend 時使用的信箱。想寄給其他人，需要先在 Resend 驗證自己的網域，再更換寄件者。
 
 ### 本機執行
 
@@ -122,22 +117,26 @@ pnpm dev
 
 ### 指令
 
-| 指令                 | 用途                                              |
-| -------------------- | ------------------------------------------------- |
-| `pnpm dev`           | 開發伺服器                                        |
-| `pnpm check`         | lint、型別檢查與測試（不需資料庫或寄信）          |
-| `pnpm build`         | 產生 Prisma client 並建置；下載字型時可能需要網路 |
-| `pnpm start`         | 啟動建置好的正式版本                              |
-| `pnpm format <檔案>` | 用 Prettier 格式化指定的檔案                      |
+| 指令                 | 用途                                     |
+| -------------------- | ---------------------------------------- |
+| `pnpm dev`           | 開發伺服器（假地圖，不產生 Google 費用） |
+| `pnpm dev:google`    | 同上，但使用真的 Google 地圖（會計費）   |
+| `pnpm check`         | lint、型別檢查與測試（不需資料庫或寄信） |
+| `pnpm test:db`       | 以本機 MongoDB replica set 執行的測試    |
+| `pnpm test:e2e`      | 界面測試（先建置；使用相同資料庫）       |
+| `pnpm build`         | 建置正式版本                             |
+| `pnpm size`          | 建置後檢查頁面大小                       |
+| `pnpm start`         | 啟動建置好的正式版本                     |
+| `pnpm format <檔案>` | 用 Prettier 格式化指定的檔案             |
 
 部署到正式環境時，請在代管平台上設定這些環境變數。
 
 ---
 
-## 維護文件
+## 文件
 
-這是一個小型的個人展示作品，有需要時才會維護。以下文件以繁體中文撰寫：
-[維護指南](docs/maintenance.md) · [架構](docs/architecture.md) · [目前問題](docs/project-status.md) · [變更紀錄](CHANGELOG.md)
+不熟悉程式也沒關係，請從[文件總覽](docs/README.md)開始：
+[規格書](docs/spec.md) · [架構](docs/architecture.md) · [資料模型](docs/data-model.md) · [決策紀錄](docs/decisions.md) · [操作手冊](docs/maintenance.md) · [測試](docs/testing.md) · [自動檢查與上線](docs/ci-cd.md) · [專案狀態](docs/project-status.md) · [變更紀錄](CHANGELOG.md)
 
 ---
 

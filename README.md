@@ -53,10 +53,10 @@ Most map apps optimize for food and popularity, not productivity. This one was b
 | Layer      | Technology                              |
 | ---------- | --------------------------------------- |
 | Frontend   | Next.js (App Router), React, TypeScript |
-| Styling    | Tailwind CSS, shadcn/ui (Radix)         |
+| Styling    | Tailwind CSS                            |
 | Maps       | Google Maps JavaScript API, Places API  |
 | Backend    | Next.js Route Handlers                  |
-| Database   | MongoDB with Prisma                     |
+| Database   | MongoDB (official driver)               |
 | Email      | Resend (password reset)                 |
 | Deployment | Vercel                                  |
 
@@ -64,10 +64,11 @@ Most map apps optimize for food and popularity, not productivity. This one was b
 
 ## Architecture Highlights
 
-- **Browser-side Places search** — the Maps JavaScript API finds nearby cafes, then a Next.js API upserts them by Google Place ID. Existing records are not refreshed from Google automatically.
+- **Static pages** — every page is prerendered and never waits for the database. If the database is down, the map and search still work.
+- **Google data stays with Google** — names and addresses are fetched in the browser and never stored. The database keeps only place IDs and community reports.
 - **Authenticated contributions** — report and favorite APIs use the verified session identity, never a client-supplied user ID. A failed submission keeps the form input.
-- **Community aggregation** — boolean fields use a strict majority, categories use the mode, and tobacco types use a frequency threshold. Unknown stays distinct from false; each user can report a cafe once.
-- **Request-time database checks** — pages render dynamically, so a database outage during build is never baked into static output. Reload after recovery to retry.
+- **Community aggregation** — each field shows the most common answer, with ties going to the newer report. Unknown stays distinct from "no"; each user can report a cafe once.
+- **Size budget** — CI fails if a page needs more than 150 KB of JavaScript (brotli).
 
 ---
 
@@ -75,7 +76,7 @@ Most map apps optimize for food and popularity, not productivity. This one was b
 
 ### Prerequisites
 
-- Node.js 24 recommended (Next.js 16 requires at least 20.9)
+- Node.js 24
 - pnpm (version pinned in `package.json`)
 - A [Google Cloud](https://console.cloud.google.com/) project with **Maps JavaScript API** and **Places API** enabled
 - MongoDB with transaction support (replica set or MongoDB Atlas)
@@ -104,13 +105,7 @@ NEXT_PUBLIC_APP_URL=http://localhost:3000
 - Restrict the browser Maps key by website and API in Google Cloud.
 - Keep `DATABASE_URL`, `JWT_SECRET`, and `RESEND_API_KEY` server-only.
 - `NEXT_PUBLIC_APP_URL` is used in password-reset links; set it to the real origin. Restart the server after changing configuration.
-- The sender is `onboarding@resend.dev` (`src/lib/mail.ts`), which can only email the address of your Resend account. To email other recipients, verify a domain in Resend and change the sender.
-
-Generate the Prisma client before the first run (this does not change the database schema or indexes):
-
-```bash
-pnpm exec prisma generate
-```
+- The sender is `onboarding@resend.dev` (`src/lib/server/mail.ts`), which can only email the address of your Resend account. To email other recipients, verify a domain in Resend and change the sender.
 
 ### Run Locally
 
@@ -122,22 +117,26 @@ Open [http://localhost:3000](http://localhost:3000).
 
 ### Scripts
 
-| Command               | Purpose                                                      |
-| --------------------- | ------------------------------------------------------------ |
-| `pnpm dev`            | Development server                                           |
-| `pnpm check`          | Lint, type check, and tests (no database or email needed)    |
-| `pnpm build`          | Generate Prisma client and build; may need network for fonts |
-| `pnpm start`          | Serve the production build                                   |
-| `pnpm format <files>` | Format specific files with Prettier                          |
+| Command               | Purpose                                                   |
+| --------------------- | --------------------------------------------------------- |
+| `pnpm dev`            | Development server with a fake map (no Google cost)       |
+| `pnpm dev:google`     | Same, with the real Google Maps (billable)                |
+| `pnpm check`          | Lint, type check, and tests (no database or email needed) |
+| `pnpm test:db`        | Tests against a local MongoDB replica set                 |
+| `pnpm test:e2e`       | Browser tests (build first; same database)                |
+| `pnpm build`          | Production build                                          |
+| `pnpm size`           | Check page size after a build                             |
+| `pnpm start`          | Serve the production build                                |
+| `pnpm format <files>` | Format specific files with Prettier                       |
 
 In production, set the environment variables in your hosting platform.
 
 ---
 
-## Maintenance Docs
+## Documentation
 
-This is a small personal showcase maintained on demand. The docs below are written in Traditional Chinese:
-[maintenance](docs/maintenance.md) · [architecture](docs/architecture.md) · [current issues](docs/project-status.md) · [changelog](CHANGELOG.md)
+Written in Traditional Chinese. Start with the [documentation index](docs/README.md):
+[specification](docs/spec.md) · [architecture](docs/architecture.md) · [data model](docs/data-model.md) · [decisions](docs/decisions.md) · [operations](docs/maintenance.md) · [testing](docs/testing.md) · [CI/CD](docs/ci-cd.md) · [status](docs/project-status.md) · [changelog](CHANGELOG.md)
 
 ---
 
